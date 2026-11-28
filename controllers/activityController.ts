@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { errorMessage, statusOf } from "../utils/errors.js";
 import { loadStaffActivity } from "../services/staffActivity.js";
+import { isManagerRole } from "../middleware/requireRole.js";
 
 const MAX_DAYS = 366;
 
@@ -17,7 +18,9 @@ export const listActivity = async (req: Request, res: Response) => {
     }
     if (userId && !mongoose.isValidObjectId(userId)) return res.status(400).json({ success: false, message: "Neispravan korisnik." });
 
-    const activity = await loadStaffActivity({ from: fromDate, to: toDate, userId, limit: 2000 });
+    // Uprava vidi sve; sestre i doktor samo lekarske izveštaje (šta je doktor uradio)
+    const kinds = isManagerRole(req.user.role) ? undefined : (["medical"] as const);
+    const activity = await loadStaffActivity({ from: fromDate, to: toDate, userId, limit: 2000, kinds: kinds ? [...kinds] : undefined });
     res.json({ success: true, from: fromDate, to: toDate, activity });
   } catch (err) {
     res.status(statusOf(err)).json({ success: false, message: errorMessage(err) });

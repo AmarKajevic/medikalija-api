@@ -7,6 +7,18 @@ import mongoose, { type HydratedDocumentFromSchema, type InferSchemaType } from 
 export const REPORT_TYPES = ["exam", "control", "admission", "specialist", "discharge", "other"] as const;
 export type ReportType = (typeof REPORT_TYPES)[number];
 
+// Šta je doktor uradio (može više): vidi se u aktivnostima, da uprava i sestre znaju
+export const VISIT_KINDS = ["regular-visit", "therapy-change", "regular-control", "examined-no-change", "examined-therapy-change", "lab-order"] as const;
+export type VisitKind = (typeof VISIT_KINDS)[number];
+export const VISIT_KIND_LABEL: Record<VisitKind, string> = {
+  "regular-visit": "Redovna vizita",
+  "therapy-change": "Promena terapije",
+  "regular-control": "Redovna kontrola",
+  "examined-no-change": "Pregledan bez promene",
+  "examined-therapy-change": "Pregledan, promena terapije",
+  "lab-order": "Nalog za laboratoriju",
+};
+
 const vitalsSchema = new mongoose.Schema(
   {
     /** "130/85" */
@@ -42,6 +54,9 @@ const medicalReportSchema = new mongoose.Schema(
     patient: { type: mongoose.Schema.Types.ObjectId, ref: "Patient", required: true },
     author: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     type: { type: String, enum: REPORT_TYPES, default: "exam" },
+    visitKinds: { type: [{ type: String, enum: VISIT_KINDS }], default: [] },
+    /** Doktor koji potpisuje (admin može da unese izveštaj u ime doktora); prazno = autor */
+    doctorName: { type: String, trim: true, default: "", maxlength: 120 },
     visitDate: { type: Date, required: true },
     /** Pregled iz kalendara za koji je izveštaj pisan */
     appointment: {

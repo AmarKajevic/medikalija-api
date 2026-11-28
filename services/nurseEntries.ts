@@ -18,7 +18,7 @@ import { findPhysioKind } from "./physioKinds.js";
 import User, { type UserAttrs } from "../models/User.js";
 import { isManagerRole } from "../middleware/requireRole.js";
 import { httpError } from "../utils/errors.js";
-import { addServiceCharge, consumeForPatient, removeSpecItem, round2 } from "./specificationCharges.js";
+import { addServiceCharge, consumeForPatient, removeSpecItem, round2, roundQty } from "./specificationCharges.js";
 import { resolveTargetSpecification } from "./getOrCreateActiveSpecification.js";
 
 type Actor = HydratedDocument<UserAttrs>;
@@ -75,14 +75,15 @@ async function buildEntry(patientId: Types.ObjectId, input: EntryInput, user: Ac
     };
   }
   if (user.role === "physiotherapist") throw httpError(403, "Fizioterapeut unosi samo fizikalnu terapiju.");
+  if (user.role === "caregiver" && type !== "care") throw httpError(403, "Negovateljica unosi samo usluge nege.");
 
-  const amount = round2(input.amount ?? 1);
+  const amount = roundQty(input.amount ?? 1);
   if (!(amount > 0)) throw httpError(400, "Količina mora biti veća od nule.");
   if (amount > 10_000) throw httpError(400, "Količina je prevelika.");
 
   const Model = MODEL_BY_TYPE[type] as unknown as typeof CareTask;
   const item = await Model.findById(String(input.itemId ?? "")).catch(() => null);
-  if (!item) throw httpError(404, type === "care" ? "Usluga nije pronađena." : type === "medicine" ? "Lek nije pronađen." : "Artikal nije pronađen.");
+  if (!item) throw httpError(404, type === "care" ? "Usluga nije pronađena." : type === "medicine" ? "Lek nije pronađen." : "Potrošni materijal nije pronađen.");
   if (type === "care" && item.active === false) throw httpError(400, `Usluga "${item.name}" više nije u upotrebi.`);
 
   return {
@@ -91,6 +92,7 @@ async function buildEntry(patientId: Types.ObjectId, input: EntryInput, user: Ac
     [type === "care" ? "careTask" : type]: item._id,
     name: item.name,
     amount,
+    volume: type !== "care" && Number((item as { volume?: number | null }).volume) > 0 ? Number((item as { volume?: number | null }).volume) : null,
     note: typeof input.note === "string" ? input.note.trim().slice(0, 500) : "",
     performedAt: parsePerformedAt(input.performedAt),
     createdBy: user._id,
@@ -150,7 +152,7 @@ export async function acceptEntry(entryId: unknown, user: Actor, amount?: unknow
   const release = () => NurseEntry.updateOne({ _id: entry._id, status: "processing" }, { $set: { status: "pending" } });
 
   try {
-    const qty = amount === undefined || amount === null || amount === "" ? entry.amount : round2(amount);
+    const qty = amount === undefined || amount === null || amount === "" ? entry.amount : roundQty(amount);
     if (!(qty > 0)) throw httpError(400, "Količina mora biti veća od nule.");
 
     const author = await entryAuthor(entry);
@@ -202,7 +204,7 @@ export async function acceptEntry(entryId: unknown, user: Actor, amount?: unknow
           const res = await consumeForPatient("article", {
             patientId: entry.patient,
             itemId: String(task.article),
-            amount: round2(qty * task.articleAmount),
+            amount: roundQty(qty * task.articleAmount),
             user,
             performedBy: author,
             specificationId: spec._id,

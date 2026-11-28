@@ -16,9 +16,11 @@ const specificationSchema = new mongoose.Schema({
           ref: "Combination",
         },
       medicine: { type: mongoose.Schema.Types.ObjectId, ref: "Medicine" },
-      // Vrsta leka u trenutku dodavanja ("oral" tablete/kapsule, "parenteral" ampule/rastvori/sol)
+      // Vrsta (grupa) leka u trenutku dodavanja (vidi MEDICINE_FORMS)
       form: { type: String, default: undefined },
       article: { type: mongoose.Schema.Types.ObjectId, ref: "Article" },
+      // Zapremina komada (ml) u trenutku dodavanja: količina 0,3 se prikazuje i kao 300 ml
+      volume: { type: Number, default: undefined },
       analyses: [
         {
           _id: { type: mongoose.Schema.Types.ObjectId, ref: "Analysis" },

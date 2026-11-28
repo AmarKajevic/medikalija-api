@@ -60,7 +60,7 @@ export async function loadActivity({ createdBy, role, limit }: ActivityQuery = {
       type: "Artikal" as const,
       patient: patientName(a.patient),
       createdBy: author(a.createdBy),
-      description: `${a.article?.name || "Nepoznat artikal"} — ${a.amount} kom`,
+      description: `${a.article?.name || "Nepoznat potrošni materijal"} — ${a.amount} kom`,
       createdAt: a.createdAt,
     })),
     ...medicines.map((m) => ({

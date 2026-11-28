@@ -32,6 +32,8 @@ const nurseEntrySchema = new mongoose.Schema(
     /** Naziv u trenutku unosa (ostaje i ako se lek/usluga kasnije preimenuje ili obriše) */
     name: { type: String, required: true },
     amount: { type: Number, required: true, min: 0 },
+    /** Zapremina komada (ml) leka/materijala u trenutku unosa; količina 0,3 = 300 ml */
+    volume: { type: Number, default: null },
     note: { type: String, trim: true, default: "", maxlength: 500 },
     performedAt: { type: Date, default: Date.now },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },

@@ -4,9 +4,10 @@ import { requireClinical, requireRole } from "../middleware/requireRole.js";
 import { addAddendum, createReport, deleteReport, getReport, listReports, signReport, updateReport } from "../controllers/medicalReportController.js";
 
 const router = express.Router();
-const doctor = requireRole("doctor");
+// Piše doktor; admin može da unese izveštaj (npr. sa papira, u ime doktora)
+const doctor = requireRole("doctor", "admin");
 
-// Čita zdravstveno osoblje (sestre zbog terapije); piše i potpisuje samo doktor
+// Čita zdravstveno osoblje (sestre zbog terapije); piše i potpisuje doktor (ili admin)
 router.use(authMiddleware, requireClinical);
 
 router.get("/", listReports);

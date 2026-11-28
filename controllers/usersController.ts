@@ -20,6 +20,7 @@ const ROLE_LABEL: Record<string, string> = {
   doctor: "doktor",
   "social-worker": "socijalni radnik",
   physiotherapist: "fizioterapeut",
+  caregiver: "negovateljica",
 };
 
 const fail = (res: Response, err: unknown) => {

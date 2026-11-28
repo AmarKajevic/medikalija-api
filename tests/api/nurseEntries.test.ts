@@ -276,3 +276,42 @@ describe("odobravanje", () => {
     assert.equal((await spec()).totalPrice, 1500);
   });
 });
+
+describe("zapremina (ml)", () => {
+  test("300 ml od boce od 1000 ml: naplaćuje se 0,3 komada, a toliko se skida i sa stanja", async () => {
+    const added = await request(app).post("/api/articles/add").set(authHeader(admin)).send({ name: "Fiziološki rastvor", price: 200, quantity: 2, volume: "1000" });
+    assert.equal(added.status, 201, added.body.message);
+    assert.equal(added.body.article.volume, 1000);
+    const articleId = added.body.article._id;
+
+    const res = await submit(nurse, [{ type: "article", itemId: articleId, amount: 0.3 }]);
+    assert.equal(res.status, 201, res.body.message);
+    assert.equal(res.body.entries[0].volume, 1000);
+    const accepted = await request(app).post(`/api/nurse-entries/${res.body.entries[0]._id}/accept`).set(authHeader(admin));
+    assert.equal(accepted.status, 200, accepted.body.message);
+
+    const item = (await spec()).items.find((i: { category: string }) => i.category === "articles");
+    assert.equal(item.amount, 0.3);
+    assert.equal(item.price, 60);
+    assert.equal(item.volume, 1000);
+    assert.equal(must(await Article.findById(articleId)).quantity, 1.7);
+  });
+
+  test("mala potrošnja (7 ml od 250 ml) se ne gubi zaokruživanjem; nove grupe lekova", async () => {
+    const med = await request(app).post("/api/medicine/add").set(authHeader(admin)).send({ name: "Sirup", pricePerUnit: 500, quantity: 1, form: "syrup", volume: 250 });
+    assert.equal(med.status, 201, med.body.message);
+    assert.equal(med.body.medicine.form, "syrup");
+    const res = await submit(admin, [{ type: "medicine", itemId: med.body.medicine._id, amount: 7 / 250 }]);
+    assert.equal(res.status, 201, res.body.message);
+    const item = (await spec()).items.find((i: { category: string }) => i.category === "medicine");
+    assert.equal(item.amount, 0.028);
+    assert.equal(item.price, 14);
+    assert.equal(item.form, "syrup");
+
+    const cleared = await request(app).put(`/api/medicine/${med.body.medicine._id}`).set(authHeader(admin)).send({ volume: "" });
+    assert.equal(cleared.body.medicine.volume, null);
+    const bad = await request(app).put(`/api/medicine/${med.body.medicine._id}`).set(authHeader(admin)).send({ volume: "puno" });
+    assert.equal(bad.status, 400);
+    assert.equal((await request(app).post("/api/medicine/add").set(authHeader(admin)).send({ name: "X", pricePerUnit: 1, quantity: 1, form: "kapi" })).status, 400);
+  });
+});

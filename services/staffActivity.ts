@@ -7,6 +7,7 @@
 //  - lekovi, artikli i analize koje je uprava unela direktno u specifikaciju
 //    (potrošnja nastala prihvatanjem unosa sestre se ne ponavlja — već je prikazana kao unos)
 //  - beleške socijalnog radnika (samo naslov i kategorija, bez teksta)
+//  - potpisani lekarski izveštaji (vrsta pregleda i dijagnoze) — vide ih i sestre
 import type { Types } from "mongoose";
 import Diagnosis from "../models/Diagnosis.js";
 import NurseEntry, { type EntryStatus } from "../models/NurseEntry.js";
@@ -14,9 +15,10 @@ import UsedMedicine from "../models/UsedMedicine.js";
 import UsedArticles from "../models/UsedArticles.js";
 import UsedCombinations from "../models/UsedCombinations.js";
 import SocialNote from "../models/SocialNote.js";
+import MedicalReport, { VISIT_KIND_LABEL, type VisitKind } from "../models/MedicalReport.js";
 import type { NamedRef, PatientRef, UserRef } from "../models/populated.js";
 
-export type ActivityKind = "note" | "medicine" | "article" | "care" | "physio" | "analysis" | "social";
+export type ActivityKind = "note" | "medicine" | "article" | "care" | "physio" | "analysis" | "social" | "medical";
 /** Status unosa; "direct" = uprava je unela direktno u specifikaciju */
 export type ActivityStatus = EntryStatus | "direct" | "note";
 
@@ -39,6 +41,8 @@ export interface StaffActivityQuery {
   userId?: string;
   /** Najviše ovoliko iz svake vrste unosa (ukupna lista je sortirana i skraćena na isto) */
   limit?: number;
+  /** Samo ove vrste (npr. sestre vide samo lekarske izveštaje) */
+  kinds?: ActivityKind[];
 }
 
 const SOCIAL_LABEL: Record<string, string> = {
@@ -55,49 +59,59 @@ const person = (u: UserRef | null | undefined) => (u ? { _id: u._id, name: u.nam
 const patientOf = (p: PatientRef | null | undefined) => (p ? { _id: p._id, name: p.name, lastName: p.lastName } : null);
 const qty = (n: number | null | undefined) => String(Math.round((Number(n) || 0) * 100) / 100).replace(".", ",");
 
-export async function loadStaffActivity({ from, to, userId, limit = 1000 }: StaffActivityQuery = {}): Promise<StaffActivity[]> {
+export async function loadStaffActivity({ from, to, userId, limit = 1000, kinds }: StaffActivityQuery = {}): Promise<StaffActivity[]> {
   const range: Record<string, Date> = {};
   if (from) range.$gte = from;
   if (to) range.$lt = to;
   const when = Object.keys(range).length ? { createdAt: range } : {};
   const match = { ...when, ...(userId ? { createdBy: userId } : {}) };
+  // Vrsta koja nije tražena se ne učitava (prazan rezultat)
+  const want = (...k: ActivityKind[]) => !kinds || k.some((x) => kinds.includes(x));
+  const none = { _id: null };
 
-  const [notes, entries, medicines, articles, combinations, social] = await Promise.all([
-    Diagnosis.find(match)
+  const [notes, entries, medicines, articles, combinations, social, reports] = await Promise.all([
+    Diagnosis.find(want("note") ? match : none)
       .sort({ createdAt: -1 })
       .limit(limit)
       .populate<{ createdBy: UserRef | null }>("createdBy", "name lastName role")
       .populate<{ patient: PatientRef | null }>("patient", "name lastName")
       .lean(),
-    NurseEntry.find(match)
+    NurseEntry.find(want("medicine", "article", "care", "physio") ? match : none)
       .sort({ createdAt: -1 })
       .limit(limit)
       .populate<{ createdBy: UserRef | null }>("createdBy", "name lastName role")
       .populate<{ patient: PatientRef | null }>("patient", "name lastName")
       .lean(),
-    UsedMedicine.find(match)
+    UsedMedicine.find(want("medicine") ? match : none)
       .sort({ createdAt: -1 })
       .limit(limit)
       .populate<{ createdBy: UserRef | null }>("createdBy", "name lastName role")
       .populate<{ patient: PatientRef | null }>("patient", "name lastName")
       .populate<{ medicine: NamedRef | null }>("medicine", "name")
       .lean(),
-    UsedArticles.find(match)
+    UsedArticles.find(want("article") ? match : none)
       .sort({ createdAt: -1 })
       .limit(limit)
       .populate<{ createdBy: UserRef | null }>("createdBy", "name lastName role")
       .populate<{ patient: PatientRef | null }>("patient", "name lastName")
       .populate<{ article: NamedRef | null }>("article", "name")
       .lean(),
-    UsedCombinations.find(match)
+    UsedCombinations.find(want("analysis") ? match : none)
       .sort({ createdAt: -1 })
       .limit(limit)
       .populate<{ createdBy: UserRef | null }>("createdBy", "name lastName role")
       .populate<{ patient: PatientRef | null }>("patient", "name lastName")
       .populate<{ combination: NamedRef | null }>("combination", "name")
       .lean(),
-    SocialNote.find({ ...when, ...(userId ? { author: userId } : {}) })
+    SocialNote.find(want("social") ? { ...when, ...(userId ? { author: userId } : {}) } : none)
       .sort({ createdAt: -1 })
+      .limit(limit)
+      .populate<{ author: UserRef | null }>("author", "name lastName role")
+      .populate<{ patient: PatientRef | null }>("patient", "name lastName")
+      .lean(),
+    // Nacrt je privatan dok ga autor ne potpiše
+    MedicalReport.find(want("medical") ? { status: "signed", ...(Object.keys(range).length ? { signedAt: range } : {}), ...(userId ? { author: userId } : {}) } : none)
+      .sort({ signedAt: -1 })
       .limit(limit)
       .populate<{ author: UserRef | null }>("author", "name lastName role")
       .populate<{ patient: PatientRef | null }>("patient", "name lastName")
@@ -152,7 +166,7 @@ export async function loadStaffActivity({ from, to, userId, limit = 1000 }: Staf
         at: a.createdAt,
         patient: patientOf(a.patient),
         by: person(a.createdBy),
-        title: `${a.article?.name || "Nepoznat artikal"} × ${qty(a.amount)}`,
+        title: `${a.article?.name || "Nepoznat potrošni materijal"} × ${qty(a.amount)}`,
         detail: a.familyAmount ? `porodično: ${qty(a.familyAmount)}, dom: ${qty(a.homeAmount)}` : "",
         status: "direct" as const,
       })),
@@ -174,6 +188,22 @@ export async function loadStaffActivity({ from, to, userId, limit = 1000 }: Staf
       by: person(s.author),
       title: s.title || "Socijalna beleška",
       detail: SOCIAL_LABEL[s.category] ?? "",
+      status: "note" as const,
+    })),
+    ...reports.map((r) => ({
+      id: String(r._id),
+      kind: "medical" as const,
+      at: r.signedAt ?? r.createdAt,
+      performedAt: r.visitDate,
+      patient: patientOf(r.patient),
+      by: person(r.author),
+      title: (r.visitKinds ?? []).map((k) => VISIT_KIND_LABEL[k as VisitKind]).filter(Boolean).join(", ") || "Lekarski izveštaj",
+      detail: [
+        r.doctorName ? `Doktor: ${r.doctorName}` : "",
+        (r.diagnoses ?? []).map((d) => [d.code, d.name].filter(Boolean).join(" ")).join("; "),
+      ]
+        .filter(Boolean)
+        .join(" · "),
       status: "note" as const,
     })),
   ].sort((a, b) => b.at.getTime() - a.at.getTime());

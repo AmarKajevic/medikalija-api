@@ -68,8 +68,28 @@ describe("aktivnosti osoblja", () => {
     assert.deepEqual(all.body.activity.map((r: { detail: string }) => r.detail), ["Danas", "Staro"]);
   });
 
-  test("samo uprava; neispravni parametri", async () => {
-    assert.equal((await activity("", nurse)).status, 403);
+  test("potpisan lekarski izveštaj je u aktivnostima; sestra vidi samo rad doktora", async () => {
+    const doctor = await createUser("doctor");
+    await Diagnosis.create({ patient: patient._id, description: "Pritisak 130/80", createdBy: nurse._id });
+    const create = (body: object) =>
+      request(app).post("/api/medical-reports").set(authHeader(doctor)).send({ patientId: String(patient._id), visitDate: new Date().toISOString(), findings: "Uredno", ...body });
+    const signed = await create({ visitKinds: ["regular-visit", "lab-order"], diagnoses: [{ code: "I10", name: "Hipertenzija" }] });
+    await request(app).post(`/api/medical-reports/${signed.body.report._id}/sign`).set(authHeader(doctor)).expect(200);
+    await create({ visitKinds: ["therapy-change"] }); // nacrt se ne prikazuje
+
+    const all = (await activity()).body.activity as Array<{ kind: string; title: string; detail: string }>;
+    const medical = all.filter((r) => r.kind === "medical");
+    assert.equal(medical.length, 1);
+    assert.equal(medical[0]!.title, "Redovna vizita, Nalog za laboratoriju");
+    assert.equal(medical[0]!.detail, "I10 Hipertenzija");
+    assert.ok(all.some((r) => r.kind === "note"));
+
+    const asNurse = await activity("", nurse);
+    assert.equal(asNurse.status, 200);
+    assert.deepEqual(asNurse.body.activity.map((r: { kind: string }) => r.kind), ["medical"]);
+  });
+
+  test("fizioterapeut nema pristup; neispravni parametri", async () => {
     assert.equal((await activity("", physio)).status, 403);
     assert.equal((await activity("?userId=x")).status, 400);
     assert.equal((await activity(`?from=${new Date().toISOString()}&to=${new Date(Date.now() - DAY_MS).toISOString()}`)).status, 400);

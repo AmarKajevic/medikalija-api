@@ -163,3 +163,25 @@ describe("kontrolna tabla", () => {
     assert.deepEqual(res.body.stats.upcomingEvents.map((e: { title: string }) => e.title), ["Traje"]);
   });
 });
+
+describe("nazivi događaja", () => {
+  const titles = (user: UserDoc = nurse) => request(app).get("/api/calendar/titles").set(authHeader(user));
+  const add = (body: object, user: UserDoc = admin) => request(app).post("/api/calendar/titles").set(authHeader(user)).send(body);
+
+  test("admin pravi listu, osoblje je čita; duplikat i neispravna vrsta se odbijaju", async () => {
+    assert.equal((await add({ name: "Pregled kardiologa", calendar: "plava" })).status, 201);
+    assert.equal((await add({ name: "Poseta porodice" })).status, 201);
+    assert.equal((await add({ name: "pregled KARDIOLOGA" })).status, 409);
+    assert.equal((await add({ name: "X", calendar: "ljubičasta" })).status, 400);
+    assert.equal((await add({ name: "Sestra" }, nurse)).status, 403);
+
+    const res = await titles();
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.titles.map((t: { name: string }) => t.name), ["Poseta porodice", "Pregled kardiologa"]);
+
+    const id = res.body.titles[0]._id;
+    assert.equal((await request(app).delete(`/api/calendar/titles/${id}`).set(authHeader(nurse))).status, 403);
+    assert.equal((await request(app).delete(`/api/calendar/titles/${id}`).set(authHeader(admin))).status, 200);
+    assert.equal((await titles()).body.titles.length, 1);
+  });
+});

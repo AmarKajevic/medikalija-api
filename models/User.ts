@@ -17,6 +17,8 @@ const ACTIVE_ROLES = [
   "doctor",
   "social-worker",
   "physiotherapist",
+  // Negovateljica: beleži usluge nege (pelene, kupanje...); ostalo ne vidi
+  "caregiver",
 ] as const;
 
 const ALL_ROLES = [...ACTIVE_ROLES, ...PASSIVE_ROLES];
