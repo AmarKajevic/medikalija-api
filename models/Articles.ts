@@ -4,6 +4,9 @@ const articleSchema = new mongoose.Schema(
   {
     name: { type: String, required: true },
     price: { type: Number},
+    /** Zapremina jednog komada u ml (opciono; npr. fiziološki rastvor 1000 ml). Cena važi za ceo komad,
+     *  a potrošnja se može uneti u ml (300 ml = 0,3 komada). */
+    volume: { type: Number, default: null, min: 0 },
 
     // 👇 ukupna količina artikla u domu
     quantity: { type: Number, required: true, default: 0 },

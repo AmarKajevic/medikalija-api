@@ -8,11 +8,11 @@ export const PATIENT_EDIT_ROLES: readonly Role[] = ["admin", "main-nurse", "soci
 /** Ko sme da trajno obriše korisnika sa svim podacima (uz ukucano ime i prezime) */
 export const PATIENT_PURGE_ROLES: readonly Role[] = ["admin", "social-worker"];
 /** Sve uloge sa prijavom */
-export const STAFF_ROLES: readonly Role[] = ["admin", "main-nurse", "nurse", "doctor", "social-worker", "physiotherapist"];
+export const STAFF_ROLES: readonly Role[] = ["admin", "main-nurse", "nurse", "doctor", "social-worker", "physiotherapist", "caregiver"];
 /** Zdravstveno osoblje: vidi medicinske podatke (svi osim socijalnog radnika) */
 export const CLINICAL_ROLES: readonly Role[] = ["admin", "main-nurse", "nurse", "doctor"];
 /** Smeju da zakazuju u kalendaru (svoje termine; uprava i tuđe) */
-export const SCHEDULER_ROLES: readonly Role[] = ["admin", "main-nurse", "nurse", "doctor", "social-worker", "physiotherapist"];
+export const SCHEDULER_ROLES: readonly Role[] = ["admin", "main-nurse", "nurse", "doctor", "social-worker", "physiotherapist", "caregiver"];
 
 export const isManagerRole = (role: unknown): boolean => MANAGER_ROLES.includes(role as Role);
 

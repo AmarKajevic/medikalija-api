@@ -349,7 +349,7 @@ export const getHistory = async (req: Request, res: Response) => {
 export const listStaff = async (_req: Request, res: Response) => {
   try {
     const staff = await User.find({
-      role: { $in: ["social-worker", "main-nurse", "nurse", "physiotherapist", "doctor", "admin"] },
+      role: { $in: ["social-worker", "main-nurse", "nurse", "physiotherapist", "caregiver", "doctor", "admin"] },
       status: { $ne: "suspended" },
       loginAllowed: { $ne: false },
     })

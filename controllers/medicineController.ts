@@ -11,7 +11,7 @@ import { isManagerRole } from "../middleware/requireRole.js";
 import type { Request, Response } from "express";
 import { errorMessage, statusOf } from "../utils/errors.js";
 import { param } from "../utils/http.js";
-import { recalcPackages } from "../utils/stock.js";
+import { parseVolume, recalcPackages } from "../utils/stock.js";
 import type { StockRef } from "../models/populated.js";
 
 
@@ -35,6 +35,7 @@ const addMedicine = async (req: Request, res: Response) => {
     if (form !== undefined && !isMedicineForm(form)) {
       return res.status(400).json({ success: false, message: "Neispravna vrsta leka." });
     }
+    const volume = parseVolume(req.body.volume);
 
     if (!name) {
       return res.status(400).json({
@@ -112,6 +113,7 @@ const addMedicine = async (req: Request, res: Response) => {
       }
 
       if (form) medicine.form = form;
+      if (volume) medicine.volume = volume;
 
       if (!medicine.unitsPerPackage && unitsPerPkg > 0) {
         medicine.unitsPerPackage = unitsPerPkg;
@@ -127,6 +129,7 @@ const addMedicine = async (req: Request, res: Response) => {
     const newMedicine = new Medicine({
       name,
       form: form ?? "oral",
+      volume: volume ?? null,
       pricePerUnit,
       quantity: totalUnitsAdded,
       unitsPerPackage: unitsPerPkg || 0,
@@ -140,7 +143,7 @@ const addMedicine = async (req: Request, res: Response) => {
 
   } catch (error) {
     console.error("addMedicine error:", error);
-    return res.status(500).json({ success: false, message: errorMessage(error) });
+    return res.status(statusOf(error)).json({ success: false, message: errorMessage(error) });
   }
 };
 
@@ -154,7 +157,7 @@ const getMedicines = async (_req: Request, res: Response) => {
     const medicines = await Medicine.find().sort({ name: 1 }).lean();
     return res.status(200).json({ success: true, medicines });
   } catch (error) {
-    return res.status(500).json({ success: false, message: errorMessage(error) });
+    return res.status(statusOf(error)).json({ success: false, message: errorMessage(error) });
   }
 };
 
@@ -177,7 +180,7 @@ const getMedicine = async (req: Request, res: Response) => {
 
     return res.status(200).json({ success: true, medicine });
   } catch (error) {
-    return res.status(500).json({ success: false, message: errorMessage(error) });
+    return res.status(statusOf(error)).json({ success: false, message: errorMessage(error) });
   }
 };
 
@@ -201,6 +204,7 @@ const updateMedicine = async (req: Request, res: Response) => {
     if (form !== undefined && !isMedicineForm(form)) {
       return res.status(400).json({ success: false, message: "Neispravna vrsta leka." });
     }
+    const volume = parseVolume(req.body.volume);
 
     const medicine = await Medicine.findById(medicineId);
 
@@ -238,6 +242,7 @@ const updateMedicine = async (req: Request, res: Response) => {
     }
 
     if (form !== undefined) medicine.form = form;
+    if (volume !== undefined) medicine.set("volume", volume);
 
     // ✅ PRICE
     if (pricePerUnit !== undefined) {
@@ -289,8 +294,8 @@ const updateMedicine = async (req: Request, res: Response) => {
     });
 
   } catch (error) {
-    console.error("❌ updateMedicine error:", error);
-    return res.status(500).json({
+    if (statusOf(error) >= 500) console.error("❌ updateMedicine error:", error);
+    return res.status(statusOf(error)).json({
       success: false,
       message: errorMessage(error),
     });
@@ -320,7 +325,7 @@ const deleteMedicine = async (req: Request, res: Response) => {
     });
 
   } catch (error) {
-    return res.status(500).json({ success: false, message: errorMessage(error) });
+    return res.status(statusOf(error)).json({ success: false, message: errorMessage(error) });
   }
 };
 
@@ -383,7 +388,7 @@ const getPatientMedicine = async (req: Request, res: Response) => {
     });
 
   } catch (error) {
-    return res.status(500).json({ success: false, message: errorMessage(error) });
+    return res.status(statusOf(error)).json({ success: false, message: errorMessage(error) });
   }
 };
 /**
@@ -526,7 +531,7 @@ const setMedicinesForm = async (req: Request, res: Response) => {
     );
     return res.json({ success: true, message: `Prebačeno: ${updated.modifiedCount}.`, modified: updated.modifiedCount });
   } catch (error) {
-    return res.status(500).json({ success: false, message: errorMessage(error) });
+    return res.status(statusOf(error)).json({ success: false, message: errorMessage(error) });
   }
 };
 

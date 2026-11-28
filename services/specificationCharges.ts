@@ -29,6 +29,9 @@ type Id = Types.ObjectId | string;
 type Actor = HydratedDocument<UserAttrs>;
 
 export const round2 = (n: unknown): number => Math.round((Number(n) || 0) * 100) / 100;
+// Količine na 4 decimale: potrošnja po zapremini (300 ml od boce od 1000 ml = 0,3;
+// 7 ml sirupa od 250 ml = 0,028) ne sme da se zaokruži na ceo stoti deo komada.
+export const roundQty = (n: unknown): number => Math.round((Number(n) || 0) * 10_000) / 10_000;
 
 // Ukupno = zbir svih stavki. Dodatni troškovi su i sami stavke (category "extra"),
 // pa se `extraCosts` NE dodaje ponovo — ranije su se oni brojali dva puta čim bi
@@ -77,6 +80,7 @@ interface StockAttrs {
   familyQuantity?: number | null;
   pricePerUnit?: number | null;
   price?: number | null;
+  volume?: number | null;
 }
 interface FamilyStockAttrs {
   patient: Types.ObjectId;
@@ -132,7 +136,7 @@ const KINDS: Record<ConsumableKindName, ConsumableKind> = {
     ref: "article",
     priceField: "price",
     category: "articles",
-    label: "artikla",
+    label: "potrošnog materijala",
     recalcPackages(doc) {
       const u = doc.unitsPerPackage || 0;
       return {
@@ -187,7 +191,7 @@ interface UpsertInput {
   amount: number;
   price: number;
   entry: EntryInput;
-  extra?: { analyses?: Array<{ _id: Types.ObjectId; name: string; price: number }>; form?: string };
+  extra?: { analyses?: Array<{ _id: Types.ObjectId; name: string; price: number }>; form?: string; volume?: number };
 }
 
 function upsertItem(spec: SpecificationDoc, { category, ref, refId, name, amount, price, entry, extra = {} }: UpsertInput) {
@@ -197,7 +201,8 @@ function upsertItem(spec: SpecificationDoc, { category, ref, refId, name, amount
 
   if (item) {
     if (extra.form) item.form = extra.form;
-    item.amount = round2((item.amount || 0) + amount);
+    if (extra.volume) item.volume = extra.volume;
+    item.amount = roundQty((item.amount || 0) + amount);
     item.price = round2((item.price || 0) + price);
     item.date = new Date();
     if (!item[ref]) item[ref] = refId;
@@ -234,11 +239,11 @@ interface ConsumeInput {
 // Daje lek/artikal pacijentu: prvo porodično stanje, ostatak sa stanja doma u specifikaciju.
 export async function consumeForPatient(kindName: ConsumableKindName, { patientId, itemId, amount, user, performedBy, specificationId, at }: ConsumeInput) {
   const kind = KINDS[kindName];
-  const useAmount = round2(amount);
+  const useAmount = roundQty(amount);
   if (!useAmount || useAmount <= 0) throw httpError(400, "Neispravna količina.");
 
   const item = await kind.Item.findById(itemId);
-  if (!item) throw httpError(404, kindName === "medicine" ? "Lek nije pronađen." : "Artikal nije pronađen.");
+  if (!item) throw httpError(404, kindName === "medicine" ? "Lek nije pronađen." : "Potrošni materijal nije pronađen.");
 
   const unitPrice = Number(item[kind.priceField]) || 0;
 
@@ -251,11 +256,11 @@ export async function consumeForPatient(kindName: ConsumableKindName, { patientI
   const spec = await resolveTargetSpecification(patientId, { specificationId, at });
 
   const familyDoc = await kind.Family.findOne({ patient: patientId, [kind.ref]: itemId });
-  const familyUsed = round2(Math.min(Math.max(familyDoc?.quantity || 0, 0), useAmount));
-  const homeUsed = round2(useAmount - familyUsed);
+  const familyUsed = roundQty(Math.min(Math.max(familyDoc?.quantity || 0, 0), useAmount));
+  const homeUsed = roundQty(useAmount - familyUsed);
 
   if (homeUsed > (item.quantity || 0) + EPS) {
-    throw httpError(400, `Nedovoljno ${kind.label} na stanju doma (traženo ${homeUsed}, dostupno ${round2(item.quantity)}).`);
+    throw httpError(400, `Nedovoljno ${kind.label} na stanju doma (traženo ${homeUsed}, dostupno ${roundQty(item.quantity)}).`);
   }
 
   const undo: Array<() => Promise<unknown>> = [];
@@ -298,7 +303,10 @@ export async function consumeForPatient(kindName: ConsumableKindName, { patientI
           amount: homeUsed,
           price,
           entry: { usedRecord: usedRecord._id, homeAmount: homeUsed, familyAmount: familyUsed, price, createdBy: author._id },
-          extra: kindName === "medicine" ? { form: (item as { form?: string }).form || "oral" } : {},
+          extra: {
+            ...(kindName === "medicine" ? { form: (item as { form?: string }).form || "oral" } : {}),
+            ...(Number(item.volume) > 0 ? { volume: Number(item.volume) } : {}),
+          },
         })
       ));
     }
@@ -445,15 +453,15 @@ export async function removeSpecItem(specId: Id, itemId: Id) {
 //  - ostalo (troškovi, nega): cena po komadu × količina
 // Količina 0 nije dozvoljena — za to postoji brisanje stavke.
 export async function setSpecItemAmount(specId: Id, itemId: Id, amountInput: unknown, user: Actor, unitPriceInput?: unknown) {
-  const amount = round2(amountInput);
+  const amount = roundQty(amountInput);
   if (!(amount > 0)) throw httpError(400, "Količina mora biti veća od 0. Za uklanjanje obrišite stavku.");
   const spec = await Specification.findById(specId);
   if (!spec) throw httpError(404, "Specifikacija nije pronađena.");
   const item = spec.items.id(itemId);
   if (!item) throw httpError(404, "Stavka nije pronađena.");
 
-  const current = round2(item.amount || 0);
-  const delta = round2(amount - current);
+  const current = roundQty(item.amount || 0);
+  const delta = roundQty(amount - current);
   const oldUnit = current > 0 ? (Number(item.price) || 0) / current : Number(item.price) || 0;
   // Cena po komadu se menja samo za negu i dodatne troškove (lekovi/artikli/analize imaju cenu iz cenovnika)
   const priced = item.category === "care" || item.category === "extra" || item.category === "physio" || item.category === "professional";
@@ -474,10 +482,10 @@ export async function setSpecItemAmount(specId: Id, itemId: Id, amountInput: unk
   if (kind && refId && hasEntries) {
     if (delta > 0) {
       const stock = await kind.Item.findById(refId);
-      if (!stock) throw httpError(404, kind === KINDS.medicine ? "Lek nije pronađen." : "Artikal nije pronađen.");
+      if (!stock) throw httpError(404, kind === KINDS.medicine ? "Lek nije pronađen." : "Potrošni materijal nije pronađen.");
       const unitPrice = unit || Number(stock[kind.priceField]) || 0;
       const taken = await takeStock(kind.Item, { _id: refId }, delta);
-      if (!taken) throw httpError(400, `Nedovoljno ${kind.label} na stanju doma (traženo još ${delta}, dostupno ${round2(stock.quantity)}).`);
+      if (!taken) throw httpError(400, `Nedovoljno ${kind.label} na stanju doma (traženo još ${delta}, dostupno ${roundQty(stock.quantity)}).`);
       await syncPackages(kind, taken);
       let usedId: Types.ObjectId | null = null;
       try {
@@ -496,7 +504,7 @@ export async function setSpecItemAmount(specId: Id, itemId: Id, amountInput: unk
         const price = round2(delta * unitPrice);
         const { spec: saved } = await mutateSpec(spec, (s) => {
           const it = findItem(s);
-          it.amount = round2((it.amount || 0) + delta);
+          it.amount = roundQty((it.amount || 0) + delta);
           it.price = round2((it.price || 0) + price);
           it.entries.push({ usedRecord: usedId, homeAmount: delta, familyAmount: 0, price, createdBy: user._id });
         });
@@ -519,12 +527,12 @@ export async function setSpecItemAmount(specId: Id, itemId: Id, amountInput: unk
       for (let i = it.entries.length - 1; i >= 0 && remaining > EPS; i--) {
         const e = it.entries[i]!;
         const home = e.homeAmount || 0;
-        const take = round2(Math.min(home, remaining));
+        const take = roundQty(Math.min(home, remaining));
         if (take <= 0) continue;
         e.price = round2((e.price || 0) - (home > 0 ? ((e.price || 0) * take) / home : 0));
-        e.homeAmount = round2(home - take);
-        remaining = round2(remaining - take);
-        returned = round2(returned + take);
+        e.homeAmount = roundQty(home - take);
+        remaining = roundQty(remaining - take);
+        returned = roundQty(returned + take);
         const remove = e.homeAmount <= 0 && !((e.familyAmount || 0) > 0);
         if (e.usedRecord) changes.push({ id: e.usedRecord, take, remove });
         if (remove) e.deleteOne();

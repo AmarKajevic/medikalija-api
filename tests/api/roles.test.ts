@@ -66,6 +66,24 @@ describe("socijalni radnik: samo ono što mu treba", () => {
   });
 });
 
+describe("negovateljica: samo usluge nege", () => {
+  test("vidi pacijente i usluge, beleži negu; lekovi, zalihe i specifikacija su zabranjeni", async () => {
+    const cg = as(await createUser("caregiver"));
+    const task = (await as(admin).post("/api/care-tasks", { name: "Kupanje", category: "Higijena" })).body.task;
+    const med = await Medicine.create({ name: "Brufen", quantity: 10 });
+    assert.equal((await cg.get("/api/patient")).status, 200);
+    assert.equal((await cg.get("/api/care-tasks")).status, 200);
+    for (const url of [`/api/specification/${patient._id}`, "/api/medicine", "/api/articles", "/api/medical-reports", "/api/activity", `/api/diagnosis/${patient._id}`]) {
+      assert.equal((await cg.get(url)).status, 403, url);
+    }
+    const care = await cg.post("/api/nurse-entries", { patientId: String(patient._id), entries: [{ type: "care", itemId: task._id }] });
+    assert.equal(care.status, 201, care.body.message);
+    assert.equal(care.body.entries[0].status, "pending");
+    const medicine = await cg.post("/api/nurse-entries", { patientId: String(patient._id), entries: [{ type: "medicine", itemId: String(med._id), amount: 1 }] });
+    assert.equal(medicine.status, 403);
+  });
+});
+
 describe("socijalni karton", () => {
   const note = { category: "family", text: "Razgovor sa sinom o poseti.", contact: "sin Marko", followUp: { date: "2026-12-01" } };
 
@@ -142,13 +160,22 @@ describe("lekarski izveštaji", () => {
     assert.equal(add.body.report.addenda[0].author.name, doctor2.name);
   });
 
-  test("samo autor menja nacrt; samo doktor piše", async () => {
+  test("samo autor menja nacrt; piše doktor ili admin", async () => {
     const { body } = await create();
     const id = body.report._id;
     assert.equal((await as(doctor2).put(`/api/medical-reports/${id}`, report)).status, 403);
+    assert.equal((await as(admin).put(`/api/medical-reports/${id}`, report)).status, 403, "ni admin ne menja tuđi nacrt");
     assert.equal((await create(nurse)).status, 403);
-    assert.equal((await create(admin)).status, 403);
     assert.equal((await as(doctor).del(`/api/medical-reports/${id}`)).status, 200);
+  });
+
+  test("admin unosi i potpisuje izveštaj u ime doktora, sa vrstom pregleda", async () => {
+    const res = await create(admin, { ...report, doctorName: "dr Petar Petrović", visitKinds: ["regular-visit", "lab-order", "lab-order"] });
+    assert.equal(res.status, 201, res.body.message);
+    assert.deepEqual(res.body.report.visitKinds, ["regular-visit", "lab-order"]);
+    assert.equal(res.body.report.doctorName, "dr Petar Petrović");
+    assert.equal((await as(admin).post(`/api/medical-reports/${res.body.report._id}/sign`)).status, 200);
+    assert.equal((await create(doctor, { ...report, visitKinds: ["nesto"] })).status, 400);
   });
 
   test("provera unosa i potpisa", async () => {

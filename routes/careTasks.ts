@@ -5,7 +5,7 @@ import { createTask, deleteTask, listTasks, updateTask } from "../controllers/ca
 
 const router = express.Router();
 
-router.use(authMiddleware, requireRole("admin", "main-nurse", "nurse", "doctor"));
+router.use(authMiddleware, requireRole("admin", "main-nurse", "nurse", "doctor", "caregiver"));
 
 router.get("/", listTasks);
 router.post("/", requireManager, createTask);

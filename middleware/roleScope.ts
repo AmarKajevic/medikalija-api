@@ -45,6 +45,19 @@ const SCOPES: Record<string, Rule[]> = {
     ["GET", "/api/search"],
     ["GET", "/api/settings"],
   ],
+  // Negovateljica: osnovni podaci o pacijentu i unos usluga nege iz kataloga
+  // (naplativo ide upravi na odobrenje), kalendar. Ne vidi lekove, zalihe ni specifikacije.
+  caregiver: [
+    ["*", "/api/auth"],
+    ["GET", "/api/patient"],
+    [["GET", "POST", "DELETE"], "/api/nurse-entries"],
+    ["GET", "/api/care-tasks"],
+    ["*", "/api/calendar"],
+    ["GET", "/api/dashboard"],
+    ["*", "/api/notifications"],
+    ["GET", "/api/search"],
+    ["GET", "/api/settings"],
+  ],
 };
 
 const matches = (path: string, rule: string | RegExp) =>

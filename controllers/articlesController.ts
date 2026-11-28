@@ -9,7 +9,7 @@ import { isManagerRole } from "../middleware/requireRole.js";
 import type { Request, Response } from "express";
 import { errorMessage, statusOf } from "../utils/errors.js";
 import { param } from "../utils/http.js";
-import { recalcPackages } from "../utils/stock.js";
+import { parseVolume, recalcPackages } from "../utils/stock.js";
 import type { StockRef } from "../models/populated.js";
 
 
@@ -29,7 +29,7 @@ const addArticle = async (req: Request, res: Response) => {
     if (!name) {
       return res.status(400).json({
         success: false,
-        message: "Naziv artikla je obavezan.",
+        message: "Naziv potrošnog materijala je obavezan.",
       });
     }
 
@@ -59,7 +59,7 @@ const addArticle = async (req: Request, res: Response) => {
       if (!patientId) {
         return res.status(400).json({
           success: false,
-          message: "Morate poslati patientId za porodične artikle.",
+          message: "Morate poslati patientId za porodični potrošni materijal.",
         });
       }
 
@@ -67,7 +67,7 @@ const addArticle = async (req: Request, res: Response) => {
       if (!article) {
         return res.status(404).json({
           success: false,
-          message: "Artikal mora prvo postojati u sistemu.",
+          message: "Potrošni materijal mora prvo postojati u sistemu.",
         });
       }
 
@@ -79,7 +79,7 @@ const addArticle = async (req: Request, res: Response) => {
 
       return res.status(200).json({
         success: true,
-        message: "Porodični artikal dodat pacijentu.",
+        message: "Porodični potrošni materijal je dodat pacijentu.",
         patientArticle,
       });
     }
@@ -91,10 +91,11 @@ const addArticle = async (req: Request, res: Response) => {
     if (price === undefined || price === null) {
       return res.status(400).json({
         success: false,
-        message: "Cena je obavezna za artikle koje dodaje dom.",
+        message: "Cena je obavezna za potrošni materijal koji dodaje dom.",
       });
     }
 
+    const volume = parseVolume(req.body.volume);
     let article = await Article.findOne({ name });
 
     if (article) {
@@ -102,6 +103,7 @@ const addArticle = async (req: Request, res: Response) => {
       if (price !== undefined) {
         article.price = price;
       }
+      if (volume) article.volume = volume;
       if (!article.unitsPerPackage && unitsPerPkg > 0) {
         article.unitsPerPackage = unitsPerPkg;
       }
@@ -115,6 +117,7 @@ const addArticle = async (req: Request, res: Response) => {
     const newArticle = new Article({
       name,
       price,
+      volume: volume ?? null,
       quantity: totalUnitsAdded,
       unitsPerPackage: unitsPerPkg || 0,
       createdBy: req.user._id,
@@ -125,7 +128,7 @@ const addArticle = async (req: Request, res: Response) => {
     return res.status(201).json({ success: true, article: newArticle });
   } catch (error) {
     console.error("addArticle error:", error);
-    return res.status(500).json({ success: false, message: errorMessage(error) });
+    return res.status(statusOf(error)).json({ success: false, message: errorMessage(error) });
   }
 };
 
@@ -147,7 +150,7 @@ const updateArticle = async (req: Request, res: Response) => {
 
     const article = await Article.findById(id);
     if (!article) {
-      return res.status(404).json({ success: false, message: "Artikal nije pronađen." });
+      return res.status(404).json({ success: false, message: "Potrošni materijal nije pronađen." });
     }
 
     if (name !== undefined) {
@@ -157,7 +160,7 @@ const updateArticle = async (req: Request, res: Response) => {
       }
       const existing = await Article.findOne({ name: trimmed, _id: { $ne: id } });
       if (existing) {
-        return res.status(400).json({ success: false, message: "Artikal sa tim nazivom već postoji." });
+        return res.status(400).json({ success: false, message: "Potrošni materijal sa tim nazivom već postoji." });
       }
       article.name = trimmed;
     }
@@ -165,6 +168,9 @@ const updateArticle = async (req: Request, res: Response) => {
     if (price !== undefined) {
       article.price = Number(price);
     }
+
+    const volume = parseVolume(req.body.volume);
+    if (volume !== undefined) article.set("volume", volume);
 
     if (unitsPerPackage !== undefined) {
       article.unitsPerPackage = Number(unitsPerPackage) || 0;
@@ -203,7 +209,7 @@ const updateArticle = async (req: Request, res: Response) => {
 
     return res.status(200).json({ success: true, article });
   } catch (error) {
-    return res.status(500).json({ success: false, message: errorMessage(error) });
+    return res.status(statusOf(error)).json({ success: false, message: errorMessage(error) });
   }
 };
 
@@ -213,11 +219,11 @@ const deleteArticle = async (req: Request, res: Response) => {
   try {
     const deleted = await Article.findByIdAndDelete(id);
     if (!deleted) {
-      return res.status(404).json({ success: false, message: "Artikal nije pronađen." });
+      return res.status(404).json({ success: false, message: "Potrošni materijal nije pronađen." });
     }
-    return res.status(200).json({ success: true, message: "Artikal je izbrisan." });
+    return res.status(200).json({ success: true, message: "Potrošni materijal je izbrisan." });
   } catch (error) {
-    return res.status(500).json({ success: false, message: errorMessage(error) });
+    return res.status(statusOf(error)).json({ success: false, message: errorMessage(error) });
   }
 };
 
@@ -227,7 +233,7 @@ const getArticles = async (_req: Request, res: Response) => {
     const articles = await Article.find().sort({ name: 1 }).lean();
     return res.status(200).json({ success: true, articles });
   } catch (error) {
-    return res.status(500).json({ success: false, message: errorMessage(error) });
+    return res.status(statusOf(error)).json({ success: false, message: errorMessage(error) });
   }
 };
 
@@ -237,11 +243,11 @@ const getArticle = async (req: Request, res: Response) => {
   try {
     const article = await Article.findById(id);
     if (!article) {
-      return res.status(404).json({ success: false, message: "Artikal nije pronađen." });
+      return res.status(404).json({ success: false, message: "Potrošni materijal nije pronađen." });
     }
     return res.status(200).json({ success: true, article });
   } catch (error) {
-    return res.status(500).json({ success: false, message: errorMessage(error) });
+    return res.status(statusOf(error)).json({ success: false, message: errorMessage(error) });
   }
 };
 
@@ -287,7 +293,7 @@ const getPatientArticles = async (req: Request, res: Response) => {
 
     return res.status(200).json({ success: true, articles });
   } catch (error) {
-    return res.status(500).json({ success: false, message: errorMessage(error) });
+    return res.status(statusOf(error)).json({ success: false, message: errorMessage(error) });
   }
 };
 

@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
-import MedicalReport, { REPORT_TYPES, type ReportType } from "../models/MedicalReport.js";
+import MedicalReport, { REPORT_TYPES, VISIT_KINDS, type ReportType, type VisitKind } from "../models/MedicalReport.js";
 import Patient from "../models/Patient.js";
 import { errorMessage, httpError, statusOf } from "../utils/errors.js";
 import { param } from "../utils/http.js";
@@ -61,8 +61,14 @@ function parseReport(body: Record<string, unknown>) {
   const appointment = (body.appointment ?? {}) as Record<string, unknown>;
   if (appointment.eventId && !mongoose.isValidObjectId(appointment.eventId)) throw httpError(400, "Neispravan termin.");
 
+  const rawKinds = Array.isArray(body.visitKinds) ? body.visitKinds : [];
+  if (rawKinds.some((k) => !VISIT_KINDS.includes(k as VisitKind))) throw httpError(400, "Nepoznata vrsta pregleda.");
+  const visitKinds = [...new Set(rawKinds as VisitKind[])];
+
   return {
     type,
+    visitKinds,
+    doctorName: text(body.doctorName, 120, "Doktor"),
     visitDate,
     vitals: {
       bloodPressure: bp.replace(/\s/g, ""),
@@ -91,7 +97,7 @@ const visibleTo = (req: Request) => ({ $or: [{ status: "signed" }, { author: req
 async function ownDraft(req: Request) {
   const report = await MedicalReport.findById(param(req, "id")).catch(() => null);
   if (!report) throw httpError(404, "Izveštaj nije pronađen.");
-  if (String(report.author) !== String(req.user._id)) throw httpError(403, "Izveštaj može da menja samo doktor koji ga je napisao.");
+  if (String(report.author) !== String(req.user._id)) throw httpError(403, "Izveštaj može da menja samo onaj ko ga je napisao.");
   if (report.status !== "draft") throw httpError(409, "Potpisan izveštaj se ne menja — dodajte dopunu.");
   return report;
 }
@@ -172,7 +178,7 @@ export const signReport = async (req: Request, res: Response) => {
   }
 };
 
-// Dopuna potpisanog izveštaja (bilo koji doktor)
+// Dopuna potpisanog izveštaja (bilo koji doktor ili admin)
 export const addAddendum = async (req: Request, res: Response) => {
   try {
     const value = text(req.body?.text, 5000, "Dopuna");
