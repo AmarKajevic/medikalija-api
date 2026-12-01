@@ -80,4 +80,7 @@ socialDocumentSchema.index({ status: 1, type: 1 });
 
 export type SocialDocumentAttrs = InferSchemaType<typeof socialDocumentSchema>;
 
+// Rokovi i popuna obrazaca: poslednji dokument vrste za korisnika
+socialDocumentSchema.index({ patient: 1, type: 1, status: 1 });
+
 export default mongoose.model("SocialDocument", socialDocumentSchema);

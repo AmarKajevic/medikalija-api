@@ -19,5 +19,9 @@ const usedMedicineSchema = new mongoose.Schema(
 // Profil pacijenta: potrošnja, najnovija prva
 usedMedicineSchema.index({ patient: 1, createdAt: -1 });
 
+// Aktivnosti osoblja: po periodu i po osobi
+usedMedicineSchema.index({ createdAt: -1 });
+usedMedicineSchema.index({ createdBy: 1, createdAt: -1 });
+
 const UsedMedicine = mongoose.model("UsedMedicine", usedMedicineSchema)
 export default UsedMedicine;

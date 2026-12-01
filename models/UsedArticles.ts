@@ -18,5 +18,9 @@ const usedArticlesSchema = new mongoose.Schema({
 // Profil pacijenta: potrošnja, najnovija prva
 usedArticlesSchema.index({ patient: 1, createdAt: -1 });
 
+// Aktivnosti osoblja: po periodu i po osobi
+usedArticlesSchema.index({ createdAt: -1 });
+usedArticlesSchema.index({ createdBy: 1, createdAt: -1 });
+
 const UsedArticles = mongoose.model("UsedArticles", usedArticlesSchema)
 export default UsedArticles;

@@ -28,4 +28,8 @@ socialNoteSchema.index({ "followUp.done": 1, "followUp.date": 1 });
 
 export type SocialNoteAttrs = InferSchemaType<typeof socialNoteSchema>;
 
+// Aktivnosti osoblja: po periodu i po autoru
+socialNoteSchema.index({ createdAt: -1 });
+socialNoteSchema.index({ author: 1, createdAt: -1 });
+
 export default mongoose.model("SocialNote", socialNoteSchema);

@@ -4,6 +4,7 @@ import cookieParser from "cookie-parser"
 import helmet from "helmet"
 import type { NextFunction, Request, Response } from "express"
 import { recordActivity } from "./services/activityLog.js";
+import physioReportsRouter from "./routes/physioReports.js";
 import connectToDatabase from "./db/db.js"
 import { allowedOrigins } from "./utils/cors.js"
 import { GENERIC_ERROR } from "./utils/errors.js"
@@ -111,6 +112,7 @@ app.use("/api/physio-prices", physioPricesRouter);
 app.use("/api/professional-services", professionalServicesRouter);
 app.use("/api/extra-costs", extraCostsRouter);
 app.use("/api/medical-reports", medicalReportsRouter);
+app.use("/api/physio-reports", physioReportsRouter);
 app.use("/api/social-notes", socialNotesRouter);
 app.use("/api/social", socialDossierRouter);
 

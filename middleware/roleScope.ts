@@ -39,6 +39,8 @@ const SCOPES: Record<string, Rule[]> = {
     [["GET", "POST", "DELETE"], "/api/nurse-entries"],
     // Vrste fizikalne terapije (bez cena)
     ["GET", "/api/physio-prices/kinds"],
+    // Izveštaji fizioterapeuta
+    ["*", "/api/physio-reports"],
     ["*", "/api/calendar"],
     ["GET", "/api/dashboard"],
     ["*", "/api/notifications"],

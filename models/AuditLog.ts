@@ -20,4 +20,7 @@ auditLogSchema.index({ action: 1, createdAt: -1 });
 
 export type AuditLogAttrs = InferSchemaType<typeof auditLogSchema>;
 
+// Aktivnosti osoblja: radnje jedne osobe
+auditLogSchema.index({ action: 1, user: 1, createdAt: -1 });
+
 export default mongoose.model("AuditLog", auditLogSchema);

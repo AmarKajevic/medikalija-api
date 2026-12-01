@@ -87,4 +87,7 @@ medicalReportSchema.index({ "appointment.eventId": 1, "appointment.occurrenceSta
 export type MedicalReportAttrs = InferSchemaType<typeof medicalReportSchema>;
 export type MedicalReportDoc = HydratedDocumentFromSchema<typeof medicalReportSchema>;
 
+// Aktivnosti: potpisani izveštaji po vremenu potpisa
+medicalReportSchema.index({ status: 1, signedAt: -1 });
+
 export default mongoose.model("MedicalReport", medicalReportSchema);
