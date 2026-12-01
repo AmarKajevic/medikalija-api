@@ -227,3 +227,19 @@ describe("DELETE /api/patient/:id", () => {
     assert.equal((await remove("nije-id")).status, 400);
   });
 });
+
+describe("lista korisnika", () => {
+  test("poslednji dodat korisnik je prvi (i stari zapisi bez createdAt), odgovor se ne kešira", async () => {
+    // Stari zapis bez createdAt (pre timestamps) ide na kraj
+    const old = await createPatient({ name: "Stari", lastName: "Zapis" });
+    await Patient.collection.updateOne({ _id: old._id }, { $unset: { createdAt: "" } });
+    await createPatient({ name: "Prvi", lastName: "Dodat" });
+    const res1 = await request(app).post("/api/patient/addPatient").set(authHeader(admin)).send({ name: "Najnoviji", lastName: "Korisnik", admissionDate: "2026-11-30" });
+    assert.equal(res1.status, 201, res1.body.message);
+
+    const res = await request(app).get("/api/patient").set(authHeader(nurse));
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.patients.map((p: { name: string }) => p.name), ["Najnoviji", "Prvi", "Stari"]);
+    assert.equal(res.headers["cache-control"], "no-store");
+  });
+});
