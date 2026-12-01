@@ -45,6 +45,12 @@ app.disable("x-powered-by");
 app.set("trust proxy", 1);
 // Bezbednosna zaglavlja (HSTS, nosniff, frameguard...); API vraća samo JSON
 app.use(helmet());
+// Odgovori API-ja se ne keširaju (ni u pregledaču ni usput): podaci se menjaju stalno
+// (npr. upravo dodat korisnik mora odmah da se vidi), a sadrže i zdravstvene podatke.
+app.use("/api", (_req: Request, res: Response, next: NextFunction) => {
+  res.set("Cache-Control", "no-store");
+  next();
+});
 
 // Podešavanja ustanove nose logo (data URL), pa im treba veće ograničenje tela.
 // Parser za tu rutu ide prvi; opšti parser posle toga preskače već pročitano telo.

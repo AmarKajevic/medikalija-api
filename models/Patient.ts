@@ -37,5 +37,10 @@ const PatientSchema = new mongoose.Schema({
     timestamps: true,
 });
 
+// Lista korisnika: poslednji dodati prvi (GET /api/patient sortira po createdAt, pa _id)
+PatientSchema.index({ createdAt: -1, _id: -1 });
+// Na smeštaju / otpušteni (rokovi, raspored, socijalni rad)
+PatientSchema.index({ dischargeDate: 1 });
+
 const Patient = mongoose.model("Patient", PatientSchema);
 export default Patient;
