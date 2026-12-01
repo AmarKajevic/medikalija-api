@@ -62,6 +62,11 @@ const RULES: Rule[] = [
   r("POST", "/medical-reports/:id/sign", null),
   r("DELETE", "/medical-reports/:id", null), // brisanje sopstvenog nacrta
   r("POST", "/specification/calculate-preview", null),
+  // Izveštaj fizioterapeuta: nacrt je privatan; potpisan se prikazuje posebno
+  r("POST", "/physio-reports", null),
+  r("PUT", "/physio-reports/:id", null),
+  r("POST", "/physio-reports/:id/sign", null),
+  r("DELETE", "/physio-reports/:id", null),
 
   // ---------- korisnici ----------
   r("POST", "/patient/addPatient", "Novi korisnik", "patients"),

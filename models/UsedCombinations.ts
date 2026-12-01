@@ -19,5 +19,9 @@ const UsedCombinationsSchema = new mongoose.Schema({
 // Profil pacijenta: urađene analize, najnovije prve
 UsedCombinationsSchema.index({ patient: 1, createdAt: -1 });
 
+// Aktivnosti osoblja: po periodu i po osobi
+UsedCombinationsSchema.index({ createdAt: -1 });
+UsedCombinationsSchema.index({ createdBy: 1, createdAt: -1 });
+
 const UsedCombinations = mongoose.model("UsedCombinations", UsedCombinationsSchema);
 export default UsedCombinations;

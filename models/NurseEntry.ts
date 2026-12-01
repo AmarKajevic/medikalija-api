@@ -61,4 +61,11 @@ nurseEntrySchema.index({ createdBy: 1, performedAt: -1 });
 export type NurseEntryAttrs = InferSchemaType<typeof nurseEntrySchema>;
 export type NurseEntryDoc = HydratedDocumentFromSchema<typeof nurseEntrySchema>;
 
+// Aktivnosti osoblja (po periodu); veze sa specifikacijom (brisanje stavke vraća unos na odobrenje);
+// provera da li je usluga u upotrebi pre brisanja
+nurseEntrySchema.index({ createdAt: -1 });
+nurseEntrySchema.index({ usedRecords: 1 });
+nurseEntrySchema.index({ specItems: 1 });
+nurseEntrySchema.index({ careTask: 1 });
+
 export default mongoose.model("NurseEntry", nurseEntrySchema);

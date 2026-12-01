@@ -26,4 +26,8 @@ const diagnosisSchema = new mongoose.Schema({
 // Učinak rada pacijenta, najnoviji prvi
 diagnosisSchema.index({ patient: 1, createdAt: -1 });
 
+// Aktivnosti osoblja: po periodu i po osobi
+diagnosisSchema.index({ createdAt: -1 });
+diagnosisSchema.index({ createdBy: 1, createdAt: -1 });
+
 export default mongoose.model("Diagnosis", diagnosisSchema)

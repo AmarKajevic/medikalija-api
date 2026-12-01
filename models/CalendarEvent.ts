@@ -58,4 +58,7 @@ CalendarEventSchema.index({ "recurrence.freq": 1 });
 
 export type CalendarEventDoc = HydratedDocumentFromSchema<typeof CalendarEventSchema>;
 
+// Brisanje/izmena niza: pojedinačno izmenjeni termini tog niza
+CalendarEventSchema.index({ recurringEventId: 1 });
+
 export default mongoose.model("CalendarEvent", CalendarEventSchema);

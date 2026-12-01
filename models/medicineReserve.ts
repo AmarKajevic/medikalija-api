@@ -35,6 +35,11 @@ const medicineReserveSchema = new mongoose.Schema(
 );
 
 
+// Rezerva: isti lek/izvor/korisnik se sabira; lista po korisniku i po vremenu
+medicineReserveSchema.index({ medicine: 1, source: 1, patient: 1 });
+medicineReserveSchema.index({ patient: 1, createdAt: -1 });
+medicineReserveSchema.index({ createdAt: -1 });
+
 const MedicineReserve = mongoose.model(
   "MedicineReserve",
   medicineReserveSchema

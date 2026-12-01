@@ -19,11 +19,12 @@ import UsedCombinations from "../models/UsedCombinations.js";
 import SocialNote from "../models/SocialNote.js";
 import MedicalReport, { VISIT_KIND_LABEL, type VisitKind } from "../models/MedicalReport.js";
 import AuditLog from "../models/AuditLog.js";
+import PhysioReport, { PHYSIO_REPORT_TYPE_LABEL, type PhysioReportType } from "../models/PhysioReport.js";
 import { ACTIVITY_ACTION, type LogCategory } from "./activityLog.js";
 import type { NamedRef, PatientRef, UserRef } from "../models/populated.js";
 
 // Radnje iz zapisnika (services/activityLog.ts) dobijaju vrstu po oblasti: korisnici, dosije, obračun...
-export type ActivityKind = "note" | "medicine" | "article" | "care" | "physio" | "analysis" | "social" | "medical" | LogCategory;
+export type ActivityKind = "note" | "medicine" | "article" | "care" | "physio" | "analysis" | "social" | "medical" | "physioReport" | LogCategory;
 /** Status unosa; "direct" = uprava je unela direktno u specifikaciju */
 export type ActivityStatus = EntryStatus | "direct" | "note" | "log";
 
@@ -75,7 +76,7 @@ export async function loadStaffActivity({ from, to, userId, limit = 1000, kinds 
   const none = { _id: null };
 
   const LOG_KINDS: LogCategory[] = ["patients", "dossier", "billing", "inventory", "entries", "reports", "calendar", "catalog", "staff", "settings", "other"];
-  const [notes, entries, medicines, articles, combinations, social, reports, logs] = await Promise.all([
+  const [notes, entries, medicines, articles, combinations, social, reports, logs, physioReports] = await Promise.all([
     Diagnosis.find(want("note") ? match : none)
       .sort({ createdAt: -1 })
       .limit(limit)
@@ -126,6 +127,12 @@ export async function loadStaffActivity({ from, to, userId, limit = 1000, kinds 
       .sort({ createdAt: -1 })
       .limit(limit)
       .populate<{ user: UserRef | null }>("user", "name lastName role")
+      .populate<{ patient: PatientRef | null }>("patient", "name lastName")
+      .lean(),
+    PhysioReport.find(want("physioReport") ? { status: "signed", ...(Object.keys(range).length ? { signedAt: range } : {}), ...(userId ? { author: userId } : {}) } : none)
+      .sort({ signedAt: -1 })
+      .limit(limit)
+      .populate<{ author: UserRef | null }>("author", "name lastName role")
       .populate<{ patient: PatientRef | null }>("patient", "name lastName")
       .lean(),
   ]);
@@ -216,6 +223,17 @@ export async function loadStaffActivity({ from, to, userId, limit = 1000, kinds 
       ]
         .filter(Boolean)
         .join(" · "),
+      status: "note" as const,
+    })),
+    ...physioReports.map((r) => ({
+      id: String(r._id),
+      kind: "physioReport" as const,
+      at: r.signedAt ?? r.createdAt,
+      performedAt: r.visitDate,
+      patient: patientOf(r.patient),
+      by: person(r.author),
+      title: PHYSIO_REPORT_TYPE_LABEL[r.type as PhysioReportType] ?? "Izveštaj fizioterapeuta",
+      detail: r.therapistName ? `Fizioterapeut: ${r.therapistName}` : "",
       status: "note" as const,
     })),
     ...logs
