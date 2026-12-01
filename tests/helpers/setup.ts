@@ -6,6 +6,7 @@ import User, { type Role, type UserAttrs } from "../../models/User.js";
 import Patient from "../../models/Patient.js";
 import Session from "../../models/Session.js";
 import { signAccessToken, SESSION_ABSOLUTE_MS, SESSION_IDLE_MS } from "../../services/auth/sessions.js";
+import { settleActivityLog } from "../../services/activityLog.js";
 
 process.env.JWT_KEY ??= "test-jwt-key";
 process.env.NODE_ENV ??= "test";
@@ -28,11 +29,14 @@ export function useTestDatabase() {
   });
 
   after(async () => {
+    await settleActivityLog();
     await mongoose.disconnect();
     await mongo?.stop();
   });
 
   beforeEach(async () => {
+    // Zapisnik radnji iz prethodnog testa se upisuje posle odgovora — sačeka se pre brisanja baze
+    await settleActivityLog();
     await must(mongoose.connection.db, "konekcija").dropDatabase();
     await Promise.all(mongoose.modelNames().map((m) => mongoose.model(m).syncIndexes()));
   });

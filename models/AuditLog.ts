@@ -9,11 +9,14 @@ const auditLogSchema = new mongoose.Schema(
     user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     fields: { type: [String], default: [] },
     summary: { type: String, default: "", maxlength: 300 },
+    /** Naziv stavke na koju se radnja odnosi (npr. naziv leka) — za "Aktivnosti osoblja" */
+    detail: { type: String, default: "", maxlength: 120 },
   },
   { timestamps: { createdAt: true, updatedAt: false } }
 );
 
 auditLogSchema.index({ patient: 1, createdAt: -1 });
+auditLogSchema.index({ action: 1, createdAt: -1 });
 
 export type AuditLogAttrs = InferSchemaType<typeof auditLogSchema>;
 
