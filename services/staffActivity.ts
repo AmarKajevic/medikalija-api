@@ -8,6 +8,8 @@
 //    (potrošnja nastala prihvatanjem unosa sestre se ne ponavlja — već je prikazana kao unos)
 //  - beleške socijalnog radnika (samo naslov i kategorija, bez teksta)
 //  - potpisani lekarski izveštaji (vrsta pregleda i dijagnoze) — vide ih i sestre
+//  - sve ostale radnje osoblja iz zapisnika (novi korisnik, otpust, obračun, zalihe, cenovnici,
+//    kalendar, osoblje, podešavanja...) — vidi ih samo uprava
 import type { Types } from "mongoose";
 import Diagnosis from "../models/Diagnosis.js";
 import NurseEntry, { type EntryStatus } from "../models/NurseEntry.js";
@@ -16,11 +18,14 @@ import UsedArticles from "../models/UsedArticles.js";
 import UsedCombinations from "../models/UsedCombinations.js";
 import SocialNote from "../models/SocialNote.js";
 import MedicalReport, { VISIT_KIND_LABEL, type VisitKind } from "../models/MedicalReport.js";
+import AuditLog from "../models/AuditLog.js";
+import { ACTIVITY_ACTION, type LogCategory } from "./activityLog.js";
 import type { NamedRef, PatientRef, UserRef } from "../models/populated.js";
 
-export type ActivityKind = "note" | "medicine" | "article" | "care" | "physio" | "analysis" | "social" | "medical";
+// Radnje iz zapisnika (services/activityLog.ts) dobijaju vrstu po oblasti: korisnici, dosije, obračun...
+export type ActivityKind = "note" | "medicine" | "article" | "care" | "physio" | "analysis" | "social" | "medical" | LogCategory;
 /** Status unosa; "direct" = uprava je unela direktno u specifikaciju */
-export type ActivityStatus = EntryStatus | "direct" | "note";
+export type ActivityStatus = EntryStatus | "direct" | "note" | "log";
 
 export interface StaffActivity {
   id: string;
@@ -69,7 +74,8 @@ export async function loadStaffActivity({ from, to, userId, limit = 1000, kinds 
   const want = (...k: ActivityKind[]) => !kinds || k.some((x) => kinds.includes(x));
   const none = { _id: null };
 
-  const [notes, entries, medicines, articles, combinations, social, reports] = await Promise.all([
+  const LOG_KINDS: LogCategory[] = ["patients", "dossier", "billing", "inventory", "entries", "reports", "calendar", "catalog", "staff", "settings", "other"];
+  const [notes, entries, medicines, articles, combinations, social, reports, logs] = await Promise.all([
     Diagnosis.find(want("note") ? match : none)
       .sort({ createdAt: -1 })
       .limit(limit)
@@ -114,6 +120,12 @@ export async function loadStaffActivity({ from, to, userId, limit = 1000, kinds 
       .sort({ signedAt: -1 })
       .limit(limit)
       .populate<{ author: UserRef | null }>("author", "name lastName role")
+      .populate<{ patient: PatientRef | null }>("patient", "name lastName")
+      .lean(),
+    AuditLog.find(want(...LOG_KINDS) ? { action: ACTIVITY_ACTION, ...when, ...(userId ? { user: userId } : {}) } : none)
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .populate<{ user: UserRef | null }>("user", "name lastName role")
       .populate<{ patient: PatientRef | null }>("patient", "name lastName")
       .lean(),
   ]);
@@ -206,6 +218,18 @@ export async function loadStaffActivity({ from, to, userId, limit = 1000, kinds 
         .join(" · "),
       status: "note" as const,
     })),
+    ...logs
+      .filter((l) => !kinds || kinds.includes((l.fields?.[0] ?? "other") as LogCategory))
+      .map((l) => ({
+        id: String(l._id),
+        kind: ((l.fields?.[0] ?? "other") as LogCategory),
+        at: l.createdAt,
+        patient: patientOf(l.patient),
+        by: person(l.user),
+        title: l.summary,
+        detail: l.detail ?? "",
+        status: "log" as const,
+      })),
   ].sort((a, b) => b.at.getTime() - a.at.getTime());
 
   return items.slice(0, limit);

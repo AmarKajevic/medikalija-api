@@ -3,6 +3,7 @@ import cors from 'cors'
 import cookieParser from "cookie-parser"
 import helmet from "helmet"
 import type { NextFunction, Request, Response } from "express"
+import { recordActivity } from "./services/activityLog.js";
 import connectToDatabase from "./db/db.js"
 import { allowedOrigins } from "./utils/cors.js"
 import { GENERIC_ERROR } from "./utils/errors.js"
@@ -72,6 +73,9 @@ app.use(async (_req: Request, res: Response, next: NextFunction) => {
     res.status(503).json({ success: false, message: "Baza podataka trenutno nije dostupna. Pokušajte ponovo." });
   }
 });
+
+// Zapisnik radnji osoblja ("Aktivnosti osoblja"): beleži svaku uspešnu izmenu
+app.use("/api", recordActivity);
 
 // ===== ROUTES =====
 app.use('/api/auth', authRouther)

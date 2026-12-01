@@ -338,7 +338,8 @@ export const createResident = async (req: Request, res: Response) => {
 export const getHistory = async (req: Request, res: Response) => {
   try {
     const patient = await patientOr404(param(req, "patientId"));
-    const history = await AuditLog.find({ patient: patient._id }).sort({ createdAt: -1 }).limit(100).populate("user", "name lastName role").lean();
+    // Zapisnik radnji za "Aktivnosti osoblja" (action "activity") ne ulazi u istoriju kartona
+    const history = await AuditLog.find({ patient: patient._id, action: { $ne: "activity" } }).sort({ createdAt: -1 }).limit(100).populate("user", "name lastName role").lean();
     res.json({ success: true, history });
   } catch (err) {
     fail(res, err);
