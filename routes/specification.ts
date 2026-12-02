@@ -3,7 +3,15 @@ import authMiddleware from "../middleware/authMiddleware.js"
 import { requireManager } from "../middleware/requireRole.js"
 import { saveSpecificationNote, chooseBillingPeriod, getNonStandardPeriods, openNonStandard, updateSpecificationItemAmount, getBillingPeriod, getPastPeriods, getSelectablePeriods, openPeriod, changeDates, activatePeriod, activateNextPeriod, activateExisting, addCostsToSpecification, calculatePreview, deleteSpecificationItem, getFutureSpecificationPeriods, getSpecification, getSpecificationById, getSpecificationHistory, saveBillingForSpecification } from "../controllers/specificationController.js"
 
+import { createShare, emailSpecification, getRecipients, revokeShares } from "../controllers/specShareController.js"
+
 const router = express.Router()
+
+// Deljenje: link za pregled na mreži (QR u PDF-u) i slanje mejlom
+router.post("/:id/share", authMiddleware, requireManager, createShare)
+router.delete("/:id/shares", authMiddleware, requireManager, revokeShares)
+router.get("/:id/recipients", authMiddleware, requireManager, getRecipients)
+router.post("/:id/email", authMiddleware, requireManager, emailSpecification)
 
 
 router.get("/:patientId", authMiddleware, getSpecification)

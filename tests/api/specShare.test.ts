@@ -1,0 +1,214 @@
+// Šablon specifikacije, link za pregled na mreži (QR) i slanje specifikacije mejlom.
+import { afterEach, beforeEach, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import request from "supertest";
+import nodemailer from "nodemailer";
+import app from "../../app.js";
+import Specification from "../../models/Specification.js";
+import SpecShare from "../../models/SpecShare.js";
+import SocialProfile from "../../models/SocialProfile.js";
+import AuditLog from "../../models/AuditLog.js";
+import { setMailTransport } from "../../utils/mailer.js";
+import { settleActivityLog } from "../../services/activityLog.js";
+import { DEFAULT_SPEC_TEMPLATE, SECTION_KEYS } from "../../services/specTemplate.js";
+import { DAY_MS, authHeader, createPatient, createUser, useTestDatabase, type UserDoc } from "../helpers/setup.js";
+
+useTestDatabase();
+
+let admin: UserDoc;
+let nurse: UserDoc;
+let specId: string;
+let patientId: string;
+
+beforeEach(async () => {
+  admin = await createUser("admin");
+  nurse = await createUser("nurse");
+  const patient = await createPatient();
+  patientId = String(patient._id);
+  const spec = await Specification.create({ patientId: patient._id, startDate: new Date(Date.now() - 10 * DAY_MS), endDate: new Date(Date.now() + 19 * DAY_MS), items: [], totalPrice: 0 });
+  specId = String(spec._id);
+});
+
+const snapshot = (extra: Record<string, unknown> = {}) => ({
+  patientName: "Petar Petrović",
+  startDate: "2026-11-01",
+  endDate: "2026-11-30",
+  items: [{ formattedName: "Pavlon", amount: 2, price: 500 }],
+  totalRSD: 500,
+  facility: { name: "Dom", logo: "data:image/png;base64,AAAA" },
+  mode: "download",
+  ...extra,
+});
+
+describe("šablon specifikacije", () => {
+  test("podrazumevani šablon sadrži sve delove", async () => {
+    const res = await request(app).get("/api/settings/spec-template").set(authHeader(nurse));
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.template.sections.map((s: { key: string }) => s.key), [...SECTION_KEYS]);
+    assert.equal(res.body.template.accentColor, DEFAULT_SPEC_TEMPLATE.accentColor);
+  });
+
+  test("admin menja redosled, uključenost, naslove i boju; nedostajući delovi idu na kraj isključeni", async () => {
+    const res = await request(app)
+      .put("/api/settings/spec-template")
+      .set(authHeader(admin))
+      .send({
+        sections: [
+          { key: "totals", enabled: true, title: "  Ukupno za uplatu  " },
+          { key: "header", enabled: true, title: "" },
+          { key: "items", enabled: false, title: "Stavke" },
+        ],
+        accentColor: "#0072B2",
+        fontSize: 10,
+        texts: { legalNote: "Ustanova nije u sistemu PDV-a." },
+      });
+    assert.equal(res.status, 200);
+    const t = res.body.template;
+    assert.deepEqual(t.sections.slice(0, 3), [
+      { key: "totals", enabled: true, title: "Ukupno za uplatu" },
+      { key: "header", enabled: true, title: "" },
+      { key: "items", enabled: false, title: "Stavke" },
+    ]);
+    assert.equal(t.sections.length, SECTION_KEYS.length);
+    assert.ok(t.sections.slice(3).every((s: { enabled: boolean }) => !s.enabled));
+    assert.equal(t.accentColor, "#0072b2");
+    assert.equal(t.texts.legalNote, "Ustanova nije u sistemu PDV-a.");
+    assert.equal(t.texts.signatureLeft, DEFAULT_SPEC_TEMPLATE.texts.signatureLeft);
+
+    const again = await request(app).get("/api/settings/spec-template").set(authHeader(nurse));
+    assert.deepEqual(again.body.template, t);
+
+    const reset = await request(app).delete("/api/settings/spec-template").set(authHeader(admin));
+    assert.deepEqual(reset.body.template, DEFAULT_SPEC_TEMPLATE);
+  });
+
+  test("odbija neispravne vrednosti i ne-administratore", async () => {
+    const put = (body: object, user = admin) => request(app).put("/api/settings/spec-template").set(authHeader(user)).send(body);
+    assert.equal((await put({ accentColor: "red" })).status, 400);
+    assert.equal((await put({ fontSize: 30 })).status, 400);
+    assert.equal((await put({ sections: [{ key: "hack" }] })).status, 400);
+    assert.equal((await put({ sections: [{ key: "qr" }, { key: "qr" }] })).status, 400);
+    assert.equal((await put({ texts: { footer: "x".repeat(500) } })).status, 400);
+    assert.equal((await put({ shareDays: 0 })).status, 400);
+    assert.equal((await put({ fontSize: 10 }, nurse)).status, 403);
+  });
+});
+
+describe("link za pregled na mreži", () => {
+  test("isti dokument dobija isti link; javni pregled radi bez prijave i bez loga", async () => {
+    const a = await request(app).post(`/api/specification/${specId}/share`).set(authHeader(admin)).send({ snapshot: snapshot() });
+    assert.equal(a.status, 201);
+    assert.match(a.body.share.url, /\/s\/[A-Za-z0-9_-]{40,}$/);
+    const b = await request(app).post(`/api/specification/${specId}/share`).set(authHeader(admin)).send({ snapshot: snapshot() });
+    assert.equal(b.body.share.url, a.body.share.url);
+    const c = await request(app).post(`/api/specification/${specId}/share`).set(authHeader(admin)).send({ snapshot: snapshot({ totalRSD: 600 }) });
+    assert.notEqual(c.body.share.url, a.body.share.url);
+
+    const token = a.body.share.url.split("/s/")[1];
+    const stored = await SpecShare.findById(a.body.share.id).lean();
+    assert.ok(stored && !JSON.stringify(stored).includes(token), "token se ne čuva u bazi");
+
+    const view = await request(app).get(`/api/public/spec/${token}`);
+    assert.equal(view.status, 200);
+    assert.equal(view.body.snapshot.patientName, "Petar Petrović");
+    assert.equal(view.body.snapshot.facility.logo, undefined);
+    assert.equal(view.body.snapshot.mode, undefined);
+    assert.equal(view.body.snapshot.template.accentColor, DEFAULT_SPEC_TEMPLATE.accentColor);
+    assert.equal((await SpecShare.findById(a.body.share.id).lean())?.views, 1);
+
+    assert.equal((await request(app).get(`/api/public/spec/${token.slice(0, -2)}xx`)).status, 404);
+  });
+
+  test("istekao i poništen link vraća 410", async () => {
+    const a = await request(app).post(`/api/specification/${specId}/share`).set(authHeader(admin)).send({ snapshot: snapshot() });
+    const token = a.body.share.url.split("/s/")[1];
+    await SpecShare.updateOne({ _id: a.body.share.id }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+    assert.equal((await request(app).get(`/api/public/spec/${token}`)).status, 410);
+
+    const b = await request(app).post(`/api/specification/${specId}/share`).set(authHeader(admin)).send({ snapshot: snapshot({ totalRSD: 1 }) });
+    const del = await request(app).delete(`/api/specification/${specId}/shares`).set(authHeader(admin));
+    assert.equal(del.status, 200);
+    assert.equal((await request(app).get(`/api/public/spec/${b.body.share.url.split("/s/")[1]}`)).status, 410);
+  });
+
+  test("traži prijavu, rukovodioca i ispravan sadržaj", async () => {
+    assert.equal((await request(app).post(`/api/specification/${specId}/share`).send({ snapshot: snapshot() })).status, 401);
+    assert.equal((await request(app).post(`/api/specification/${specId}/share`).set(authHeader(nurse)).send({ snapshot: snapshot() })).status, 403);
+    assert.equal((await request(app).post(`/api/specification/${specId}/share`).set(authHeader(admin)).send({ snapshot: { items: [] } })).status, 400);
+    assert.equal((await request(app).post(`/api/specification/507f1f77bcf86cd799439011/share`).set(authHeader(admin)).send({ snapshot: snapshot() })).status, 404);
+  });
+});
+
+describe("slanje mejlom", () => {
+  const sent: { to: string; subject: string; text: string; attachments?: { filename: string }[] }[] = [];
+  beforeEach(() => {
+    sent.length = 0;
+    process.env.GMAIL_USER = "dom@example.com";
+    process.env.GMAIL_APP_PASSWORD = "abcd efgh ijkl mnop";
+    const transport = nodemailer.createTransport({ jsonTransport: true });
+    const original = transport.sendMail.bind(transport);
+    transport.sendMail = (async (mail: (typeof sent)[number]) => {
+      sent.push(mail);
+      return original(mail as never);
+    }) as typeof transport.sendMail;
+    setMailTransport(transport);
+  });
+  afterEach(() => {
+    setMailTransport(null);
+    delete process.env.GMAIL_USER;
+    delete process.env.GMAIL_APP_PASSWORD;
+  });
+
+  const PDF = Buffer.from("%PDF-1.4 test").toString("base64");
+
+  test("adrese iz kartona: obveznik, podnosilac, kontakti i korisnik, bez duplikata", async () => {
+    await SocialProfile.create({
+      patient: patientId,
+      email: "petar@example.com",
+      obligor: { name: "Ana", relation: "ćerka", email: "ana@example.com" },
+      applicant: { name: "Ana", email: "ANA@example.com" },
+      contacts: [{ name: "Marko", relation: "sin", email: "marko@example.com" }, { name: "Bez mejla" }],
+    });
+    const res = await request(app).get(`/api/specification/${specId}/recipients`).set(authHeader(admin));
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.recipients.map((r: { email: string }) => r.email), ["ana@example.com", "marko@example.com", "petar@example.com"]);
+    assert.equal(res.body.recipients[0].role, "Obveznik ugovora (ćerka)");
+    assert.equal(res.body.mailEnabled, true);
+  });
+
+  test("šalje PDF u prilogu i link svakom primaocu posebno, beleži u aktivnostima", async () => {
+    const share = await request(app).post(`/api/specification/${specId}/share`).set(authHeader(admin)).send({ snapshot: snapshot() });
+    const res = await request(app)
+      .post(`/api/specification/${specId}/email`)
+      .set(authHeader(admin))
+      .send({ to: ["ana@example.com", "Marko@Example.com", "ana@example.com"], message: "Pozdrav iz doma", pdf: PDF, fileName: "specifikacija-Petar.pdf", shareId: share.body.share.id });
+    assert.equal(res.status, 200, res.body.message);
+    assert.equal(res.body.sent, 2);
+    assert.deepEqual(sent.map((m) => m.to), ["ana@example.com", "marko@example.com"]);
+    assert.equal(sent[0]!.attachments?.[0]?.filename, "specifikacija-Petar.pdf");
+    assert.ok(sent[0]!.text.includes(share.body.share.url));
+    assert.ok(sent[0]!.text.includes("Pozdrav iz doma"));
+
+    await settleActivityLog();
+    const log = await AuditLog.findOne({ action: "activity", summary: "Specifikacija poslata mejlom", patient: patientId }).lean();
+    assert.ok(log, "radnja je u zapisniku");
+  });
+
+  test("odbija neispravne adrese, prilog koji nije PDF i tuđ link", async () => {
+    const share = await request(app).post(`/api/specification/${specId}/share`).set(authHeader(admin)).send({ snapshot: snapshot() });
+    const send = (body: object) => request(app).post(`/api/specification/${specId}/email`).set(authHeader(admin)).send({ to: ["a@example.com"], pdf: PDF, shareId: share.body.share.id, ...body });
+    assert.equal((await send({ to: [] })).status, 400);
+    assert.equal((await send({ to: ["nije mejl"] })).status, 400);
+    assert.equal((await send({ to: Array.from({ length: 11 }, (_, i) => `a${i}@example.com`) })).status, 400);
+    assert.equal((await send({ pdf: Buffer.from("<html>").toString("base64") })).status, 400);
+    assert.equal((await send({ shareId: "507f1f77bcf86cd799439011" })).status, 400);
+    assert.equal(sent.length, 0);
+  });
+
+  test("bez podešenog mejla javlja da slanje nije moguće", async () => {
+    delete process.env.GMAIL_USER;
+    const share = await request(app).post(`/api/specification/${specId}/share`).set(authHeader(admin)).send({ snapshot: snapshot() });
+    const res = await request(app).post(`/api/specification/${specId}/email`).set(authHeader(admin)).send({ to: ["a@example.com"], pdf: PDF, shareId: share.body.share.id });
+    assert.equal(res.status, 503);
+  });
+});
