@@ -38,6 +38,7 @@ import extraCostsRouter from "./routes/extraCosts.js";
 import medicalReportsRouter from "./routes/medicalReports.js"
 import socialNotesRouter from "./routes/socialNotes.js"
 import socialDossierRouter from "./routes/socialDossier.js";
+import publicShareRouter from "./routes/publicShare.js";
 
 // Express aplikacija bez pokretanja servera — koriste je index.ts i testovi.
 const app = express();
@@ -58,6 +59,9 @@ app.use("/api", (_req: Request, res: Response, next: NextFunction) => {
 app.use("/api/settings", express.json({ limit: "1mb" }));
 // Word šabloni (do 2 MB) stižu kao base64 u JSON-u
 app.use("/api/social/templates", express.json({ limit: "3mb" }));
+// Specifikacija poslata mejlom nosi PDF (base64), a link za pregled snimak dokumenta
+app.use("/api/specification/:id/email", express.json({ limit: "4.2mb" }));
+app.use("/api/specification/:id/share", express.json({ limit: "512kb" }));
 app.use(express.json());
 app.use(cookieParser());
 
@@ -115,6 +119,7 @@ app.use("/api/medical-reports", medicalReportsRouter);
 app.use("/api/physio-reports", physioReportsRouter);
 app.use("/api/social-notes", socialNotesRouter);
 app.use("/api/social", socialDossierRouter);
+app.use("/api/public", publicShareRouter);
 
 // Nepoznata ruta: JSON umesto Express HTML stranice
 app.use("/api", (_req: Request, res: Response) => {

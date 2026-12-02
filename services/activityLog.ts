@@ -98,6 +98,9 @@ const RULES: Rule[] = [
   r("POST", "/specification/:id/activate", "Aktiviran period specifikacije", "billing", "patient"),
   r("POST", "/specification/:id/activate-next", "Aktiviran sledeći period", "billing", "patient"),
   r("POST", "/specification/:id/activate/[0-9a-fA-F]{24}", "Aktiviran period specifikacije", "billing", "patient"),
+  r("POST", "/specification/:id/share", null), // pravi se pri svakom PDF-u sa QR kodom
+  r("DELETE", "/specification/:id/shares", "Poništeni linkovi za pregled specifikacije", "billing", "spec"),
+  r("POST", "/specification/:id/email", "Specifikacija poslata mejlom", "billing", "spec"),
   r("POST", "/specification/:id/billing", "Sačuvan obračun (dug, smeštaj, kurs)", "billing", "spec"),
   r("PATCH", "/specification/:id/note", "Izmenjena napomena specifikacije", "billing", "spec"),
   r("POST", "/specification/:id/add-costs", "Dodat trošak u specifikaciju", "billing", "spec"),
@@ -149,6 +152,8 @@ const RULES: Rule[] = [
 
   // ---------- podešavanja ----------
   r("PUT", "/settings/facility", "Izmenjeni podaci ustanove", "settings"),
+  r("PUT", "/settings/spec-template", "Izmenjen šablon specifikacije", "settings"),
+  r("DELETE", "/settings/spec-template", "Vraćen podrazumevani šablon specifikacije", "settings"),
   r("PUT", "/exchange-rates", "Izmenjen kurs evra", "settings"),
 ];
 

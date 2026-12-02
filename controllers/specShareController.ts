@@ -1,0 +1,242 @@
+// Deljenje specifikacije: link za pregled na mreži (QR kod u PDF-u) i slanje PDF-a mejlom.
+//
+// Token linka se ne čuva: izvodi se iz id-a zapisa i tajnog ključa (HMAC), a u bazi je samo
+// njegov SHA-256 heš. Tako isti dokument dobija isti link pri ponovnom preuzimanju PDF-a,
+// a curenje baze ne otkriva važeće linkove. Link ističe (trajanje iz šablona) i može da se poništi.
+import crypto from "node:crypto";
+import type { Request, Response } from "express";
+import mongoose from "mongoose";
+import SpecShare from "../models/SpecShare.js";
+import Specification from "../models/Specification.js";
+import Patient from "../models/Patient.js";
+import SocialProfile from "../models/SocialProfile.js";
+import GlobalSetting, { DEFAULT_FACILITY, FACILITY_FIELDS } from "../models/GlobalSetting.js";
+import { normalizeTemplate } from "../services/specTemplate.js";
+import { appUrl, hashToken } from "../services/auth/links.js";
+import { requireSecret } from "../utils/env.js";
+import { isMailEnabled, linkEmail, sendMail } from "../utils/mailer.js";
+import { errorMessage } from "../utils/errors.js";
+
+const MAX_SNAPSHOT = 300_000; // znakova JSON-a
+const MAX_PDF_BYTES = 3_000_000;
+const MAX_RECIPIENTS = 10;
+const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
+const DAY_MS = 86_400_000;
+
+const tokenFor = (shareId: string) => crypto.createHmac("sha256", requireSecret("JWT_KEY")).update(`spec-share:${shareId}`).digest("base64url");
+export const shareUrl = (token: string) => `${appUrl()}/s/${token}`;
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const bad = (res: Response, message: string, status = 400) => res.status(status).json({ success: false, message });
+
+/** Snimak dokumenta: samo podaci (JSON), bez loga (on se čita iz podešavanja pri pregledu). */
+function cleanSnapshot(input: unknown): Record<string, unknown> | string {
+  if (!isObj(input)) return "Nedostaje sadržaj specifikacije.";
+  let json: string;
+  try {
+    json = JSON.stringify(input);
+  } catch {
+    return "Sadržaj specifikacije nije ispravan.";
+  }
+  if (json.length > MAX_SNAPSHOT) return "Specifikacija je prevelika za deljenje.";
+  const snap = JSON.parse(json) as Record<string, unknown>;
+  if (typeof snap.patientName !== "string" || !Array.isArray(snap.items) || snap.items.length > 1000) return "Sadržaj specifikacije nije ispravan.";
+  delete snap.mode;
+  delete snap.shareUrl;
+  if (isObj(snap.facility)) {
+    const f = snap.facility;
+    snap.facility = Object.fromEntries(FACILITY_FIELDS.filter((k) => k !== "logo").map((k) => [k, typeof f[k] === "string" ? f[k] : ""]));
+  }
+  snap.template = normalizeTemplate(snap.template);
+  return snap;
+}
+
+const stableHash = (v: unknown) => crypto.createHash("sha256").update(JSON.stringify(v)).digest("hex");
+
+async function loadSpec(req: Request, res: Response) {
+  const { id } = req.params;
+  if (typeof id !== "string" || !mongoose.isValidObjectId(id)) {
+    bad(res, "Neispravan id specifikacije.");
+    return null;
+  }
+  const spec = await Specification.findById(id).select("patientId startDate endDate").lean();
+  if (!spec) bad(res, "Specifikacija nije pronađena.", 404);
+  return spec;
+}
+
+/** POST /api/specification/:id/share — link za pregled (isti dokument → isti link) */
+export const createShare = async (req: Request, res: Response) => {
+  try {
+    const spec = await loadSpec(req, res);
+    if (!spec) return;
+    const snapshot = cleanSnapshot(req.body?.snapshot);
+    if (typeof snapshot === "string") return bad(res, snapshot);
+    const snapshotHash = stableHash(snapshot);
+    const days = (snapshot.template as { shareDays: number }).shareDays;
+
+    // Postojeći važeći link za isti dokument (bar još dan važenja)
+    const existing = await SpecShare.findOne({
+      specification: spec._id,
+      snapshotHash,
+      revokedAt: null,
+      expiresAt: { $gt: new Date(Date.now() + DAY_MS) },
+    })
+      .sort({ expiresAt: -1 })
+      .lean();
+    if (existing) {
+      const token = tokenFor(String(existing._id));
+      // Ključ je u međuvremenu promenjen: stari link i dalje radi, ali novi se pravi ispod
+      if (hashToken(token) === existing.tokenHash) {
+        return res.json({ success: true, share: { id: existing._id, url: shareUrl(token), expiresAt: existing.expiresAt } });
+      }
+    }
+
+    const _id = new mongoose.Types.ObjectId();
+    const token = tokenFor(String(_id));
+    const share = await SpecShare.create({
+      _id,
+      specification: spec._id,
+      patient: spec.patientId,
+      tokenHash: hashToken(token),
+      snapshotHash,
+      snapshot,
+      expiresAt: new Date(Date.now() + days * DAY_MS),
+      createdBy: req.user._id,
+    });
+    res.status(201).json({ success: true, share: { id: share._id, url: shareUrl(token), expiresAt: share.expiresAt } });
+  } catch (err) {
+    res.status(500).json({ success: false, message: errorMessage(err) });
+  }
+};
+
+/** DELETE /api/specification/:id/shares — poništava sve linkove za ovu specifikaciju */
+export const revokeShares = async (req: Request, res: Response) => {
+  try {
+    const spec = await loadSpec(req, res);
+    if (!spec) return;
+    const r = await SpecShare.updateMany({ specification: spec._id, revokedAt: null }, { $set: { revokedAt: new Date() } });
+    res.json({ success: true, revoked: r.modifiedCount, message: r.modifiedCount ? "Linkovi su poništeni." : "Nema aktivnih linkova." });
+  } catch (err) {
+    res.status(500).json({ success: false, message: errorMessage(err) });
+  }
+};
+
+/** GET /api/specification/:id/recipients — adrese iz kartona: korisnik, podnosilac, obveznik, kontakti */
+export const getRecipients = async (req: Request, res: Response) => {
+  try {
+    const spec = await loadSpec(req, res);
+    if (!spec) return;
+    const [patient, profile] = await Promise.all([
+      Patient.findById(spec.patientId).select("name lastName").lean(),
+      SocialProfile.findOne({ patient: spec.patientId }).select("email applicant obligor contacts").lean(),
+    ]);
+    const list: { email: string; name: string; role: string }[] = [];
+    const add = (email: unknown, name: unknown, role: string) => {
+      const e = typeof email === "string" ? email.trim() : "";
+      if (!e || !EMAIL.test(e) || list.some((r) => r.email.toLowerCase() === e.toLowerCase())) return;
+      list.push({ email: e, name: typeof name === "string" ? name : "", role });
+    };
+    if (profile) {
+      add(profile.obligor?.email, profile.obligor?.name, profile.obligor?.relation ? `Obveznik ugovora (${profile.obligor.relation})` : "Obveznik ugovora");
+      add(profile.applicant?.email, profile.applicant?.name, profile.applicant?.relation ? `Podnosilac zahteva (${profile.applicant.relation})` : "Podnosilac zahteva");
+      for (const c of profile.contacts ?? []) add(c.email, c.name, c.relation || "Kontakt");
+      add(profile.email, patient ? `${patient.name} ${patient.lastName}` : "", "Korisnik");
+    }
+    res.json({ success: true, recipients: list, mailEnabled: isMailEnabled() });
+  } catch (err) {
+    res.status(500).json({ success: false, message: errorMessage(err) });
+  }
+};
+
+/** POST /api/specification/:id/email — PDF u prilogu + link za pregled, svakom primaocu posebno */
+export const emailSpecification = async (req: Request, res: Response) => {
+  try {
+    const spec = await loadSpec(req, res);
+    if (!spec) return;
+    if (!isMailEnabled()) return bad(res, "Slanje mejlova nije podešeno na serveru.", 503);
+
+    const body: Record<string, unknown> = isObj(req.body) ? req.body : {};
+    const rawTo: unknown[] = Array.isArray(body.to) ? body.to : [];
+    const to = [...new Set(rawTo.filter((t): t is string => typeof t === "string").map((t) => t.trim().toLowerCase()).filter(Boolean))];
+    if (!to.length) return bad(res, "Izaberite ili unesite bar jednu adresu.");
+    if (to.length > MAX_RECIPIENTS) return bad(res, `Najviše ${MAX_RECIPIENTS} primalaca odjednom.`);
+    const invalid = to.find((t) => !EMAIL.test(t) || t.length > 120);
+    if (invalid) return bad(res, `Adresa „${invalid}” nije ispravna.`);
+
+    const note = typeof body.message === "string" ? body.message.trim() : "";
+    if (note.length > 1000) return bad(res, "Poruka je predugačka (najviše 1000 znakova).");
+
+    if (typeof body.pdf !== "string" || !/^[A-Za-z0-9+/]+=*$/.test(body.pdf)) return bad(res, "Nedostaje PDF specifikacije.");
+    const pdf = Buffer.from(body.pdf, "base64");
+    if (pdf.length > MAX_PDF_BYTES) return bad(res, "PDF je prevelik za slanje mejlom.");
+    if (pdf.subarray(0, 5).toString("latin1") !== "%PDF-") return bad(res, "Prilog nije PDF.");
+
+    if (typeof body.shareId !== "string" || !mongoose.isValidObjectId(body.shareId)) return bad(res, "Nedostaje link za pregled.");
+    const share = await SpecShare.findOne({ _id: body.shareId, specification: spec._id, revokedAt: null, expiresAt: { $gt: new Date() } }).lean();
+    if (!share) return bad(res, "Link za pregled nije važeći. Pokušajte ponovo.");
+    const token = tokenFor(String(share._id));
+    if (hashToken(token) !== share.tokenHash) return bad(res, "Link za pregled nije važeći. Pokušajte ponovo.");
+    const url = shareUrl(token);
+
+    const [settings, patient] = await Promise.all([
+      GlobalSetting.findOne().select("facility").lean(),
+      Patient.findById(spec.patientId).select("name lastName").lean(),
+    ]);
+    const facility = settings?.facility?.name || DEFAULT_FACILITY.name;
+    // 23.11.2026. (kao u aplikaciji); datum se završava tačkom, pa rečenica posle njega ne dobija još jednu
+    const fmt = (d: Date) => {
+      const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Belgrade", day: "2-digit", month: "2-digit", year: "numeric" }).formatToParts(new Date(d));
+      const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+      return `${get("day")}.${get("month")}.${get("year")}.`;
+    };
+    const period = `${fmt(spec.startDate)} – ${fmt(spec.endDate)}`;
+    const who = patient ? `${patient.name} ${patient.lastName}` : "";
+    const rawName = typeof body.fileName === "string" ? body.fileName : "";
+    const filename = (rawName.replace(/[^\p{L}\p{N}._ -]/gu, "").trim().slice(0, 100) || "specifikacija").replace(/(\.pdf)?$/i, ".pdf");
+
+    const expires = fmt(share.expiresAt);
+    const { html, text } = linkEmail({
+      facility,
+      greeting: "Poštovani,",
+      body: `U prilogu je specifikacija troškova${who ? ` za korisnika ${who}` : ""} za period ${period} Specifikaciju možete pogledati i na mreži, preko dugmeta ispod.`,
+      note,
+      action: "Pogledaj specifikaciju",
+      url,
+      footer: `Link važi do ${expires} Ako niste očekivali ovaj mejl, slobodno ga zanemarite.`,
+    });
+
+    const failed: string[] = [];
+    for (const recipient of to) {
+      const ok = await sendMail({
+        to: recipient,
+        subject: `Specifikacija troškova${who ? ` – ${who}` : ""} – ${period}`,
+        html,
+        text,
+        attachments: [{ filename, content: pdf, contentType: "application/pdf" }],
+      });
+      if (!ok) failed.push(recipient);
+    }
+    const sent = to.length - failed.length;
+    if (!sent) return bad(res, "Mejl nije poslat. Pokušajte ponovo kasnije.", 502);
+    res.json({ success: true, sent, failed, message: failed.length ? `Poslato: ${sent}, nije poslato: ${failed.join(", ")}` : sent === 1 ? "Specifikacija je poslata." : `Specifikacija je poslata na ${sent} adrese.` });
+  } catch (err) {
+    res.status(500).json({ success: false, message: errorMessage(err) });
+  }
+};
+
+/** GET /api/public/spec/:token — javni pregled (bez prijave), samo snimak dokumenta */
+export const viewShare = async (req: Request, res: Response) => {
+  try {
+    const raw = req.params.token;
+    if (typeof raw !== "string" || raw.length < 20 || raw.length > 100) return bad(res, "Link nije ispravan.", 404);
+    const share = await SpecShare.findOne({ tokenHash: hashToken(raw) }).select("snapshot expiresAt revokedAt").lean();
+    if (!share) return bad(res, "Link nije ispravan ili je uklonjen.", 404);
+    if (share.revokedAt) return bad(res, "Link je poništen. Zatražite novu specifikaciju od doma.", 410);
+    if (share.expiresAt <= new Date()) return bad(res, "Link je istekao. Zatražite novu specifikaciju od doma.", 410);
+    await SpecShare.updateOne({ _id: share._id }, { $inc: { views: 1 }, $set: { lastViewedAt: new Date() } });
+    res.set("X-Robots-Tag", "noindex, nofollow");
+    res.json({ success: true, snapshot: share.snapshot, expiresAt: share.expiresAt });
+  } catch (err) {
+    res.status(500).json({ success: false, message: errorMessage(err) });
+  }
+};
