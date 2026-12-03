@@ -235,7 +235,9 @@ export const viewShare = async (req: Request, res: Response) => {
     if (share.expiresAt <= new Date()) return bad(res, "Link je istekao. Zatražite novu specifikaciju od doma.", 410);
     await SpecShare.updateOne({ _id: share._id }, { $inc: { views: 1 }, $set: { lastViewedAt: new Date() } });
     res.set("X-Robots-Tag", "noindex, nofollow");
-    res.json({ success: true, snapshot: share.snapshot, expiresAt: share.expiresAt });
+    // Linkovi napravljeni pre novih mogućnosti šablona dobijaju podrazumevane širine i stil
+    const snapshot = isObj(share.snapshot) ? { ...share.snapshot, template: normalizeTemplate(share.snapshot.template) } : share.snapshot;
+    res.json({ success: true, snapshot, expiresAt: share.expiresAt });
   } catch (err) {
     res.status(500).json({ success: false, message: errorMessage(err) });
   }
