@@ -1,16 +1,43 @@
 // Šablon PDF specifikacije koji uređuje administrator (Podešavanja → Specifikacija):
-// redosled i uključenost delova, naslovi, tekstovi za račun, boja naglaska i veličina slova.
+// raspored delova (redosled, širina — delovi se slažu jedan pored drugog dok ima mesta u redu),
+// dodatna polja (tekst, prazan prostor, linija), naslovi, tekstovi za račun, boja i stil.
 // Ista struktura postoji i na frontendu (entities/specTemplate); server je izvor istine i
 // uvek vraća potpun šablon (nedostajuće vrednosti dopunjene podrazumevanim).
 
-export const SECTION_KEYS = ["header", "patient", "lodging", "physio", "items", "totals", "note", "payment", "qr", "signatures"] as const;
+export const SECTION_KEYS = ["header", "qr", "docInfo", "patient", "lodging", "physio", "items", "totals", "note", "payment", "signatures"] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
+/** Dodatno polje: "custom-" + kratak id */
+export type CustomKey = `custom-${string}`;
+
+export const WIDTHS = ["full", "twoThirds", "half", "third"] as const;
+export type SectionWidth = (typeof WIDTHS)[number];
+export const ALIGNS = ["left", "center", "right"] as const;
+export type SectionAlign = (typeof ALIGNS)[number];
+export const CUSTOM_KINDS = ["text", "space", "line"] as const;
+export type CustomKind = (typeof CUSTOM_KINDS)[number];
 
 export interface SpecSection {
-  key: SectionKey;
+  key: SectionKey | CustomKey;
   enabled: boolean;
-  /** Naslov dela u PDF-u; prazno = bez naslova. Podržava {period}, {sledeciPeriod}, {korisnik} */
+  /** Naslov dela u PDF-u; prazno = bez naslova. Podržava {period}, {sledeciPeriod}, {korisnik}... */
   title: string;
+  width: SectionWidth;
+  align: SectionAlign;
+  /** Samo dodatna polja */
+  kind?: CustomKind;
+  text?: string;
+  boxed?: boolean;
+}
+
+export interface SpecStyle {
+  /** Zaglavlje ustanove: linija ispod, traka u boji ili bez ukrasa */
+  header: "line" | "band" | "plain";
+  /** Tabele: sve linije, samo vodoravne ili naizmenično senčeni redovi */
+  table: "grid" | "lines" | "striped";
+  /** Red "ukupno za uplatu": običan ili istaknut bojom */
+  total: "plain" | "highlight";
+  /** Naslovi delova: obični, velikim slovima ili podvučeni */
+  titles: "plain" | "caps" | "underline";
 }
 
 export interface SpecTemplate {
@@ -19,7 +46,7 @@ export interface SpecTemplate {
   accentColor: string;
   /** Osnovna veličina slova u PDF-u (pt) */
   fontSize: number;
-  headerAlign: "left" | "center";
+  style: SpecStyle;
   /** Stavke specifikacije razvrstane po grupama (lekovi, potrošni materijal, usluge...) */
   groupItems: boolean;
   texts: {
@@ -38,6 +65,7 @@ export interface SpecTemplate {
 
 export const DEFAULT_SECTION_TITLES: Record<SectionKey, string> = {
   header: "",
+  docInfo: "SPECIFIKACIJA TROŠKOVA",
   patient: "",
   lodging: "",
   physio: "Vanredna fizikalna terapija za period: {period}",
@@ -49,13 +77,20 @@ export const DEFAULT_SECTION_TITLES: Record<SectionKey, string> = {
   signatures: "",
 };
 
-const DISABLED_BY_DEFAULT: SectionKey[] = ["signatures"];
+const DEFAULT_ALIGN: Partial<Record<SectionKey, SectionAlign>> = { patient: "center", docInfo: "right", qr: "right" };
+// Podrazumevano: zaglavlje levo, QR kod u gornjem desnom uglu
+const DEFAULT_WIDTH: Partial<Record<SectionKey, SectionWidth>> = { header: "twoThirds", qr: "third" };
+const DISABLED_BY_DEFAULT: SectionKey[] = ["signatures", "docInfo"];
+
+export const DEFAULT_STYLE: SpecStyle = { header: "line", table: "grid", total: "plain", titles: "plain" };
+
+const builtIn = (key: SectionKey, enabled: boolean): SpecSection => ({ key, enabled, title: DEFAULT_SECTION_TITLES[key], width: DEFAULT_WIDTH[key] ?? "full", align: DEFAULT_ALIGN[key] ?? "left" });
 
 export const DEFAULT_SPEC_TEMPLATE: SpecTemplate = {
-  sections: SECTION_KEYS.map((key) => ({ key, enabled: !DISABLED_BY_DEFAULT.includes(key), title: DEFAULT_SECTION_TITLES[key] })),
+  sections: SECTION_KEYS.map((key) => builtIn(key, !DISABLED_BY_DEFAULT.includes(key))),
   accentColor: "#2c712e",
   fontSize: 11,
-  headerAlign: "left",
+  style: DEFAULT_STYLE,
   groupItems: false,
   texts: {
     paymentInstructions: "Molimo da uplatu izvršite u roku od 8 dana od prijema specifikacije. U svrsi uplate navedite ime i prezime korisnika i period.",
@@ -79,8 +114,12 @@ const TEXT_LIMITS: Record<keyof SpecTemplate["texts"], number> = {
   qrCaption: 160,
 };
 
+export const MAX_CUSTOM = 12;
+const CUSTOM_TEXT_MAX = 1000;
+const CUSTOM_KEY = /^custom-[a-z0-9]{1,24}$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === "string" && (list as readonly string[]).includes(v);
 
 export class TemplateError extends Error {}
 
@@ -94,28 +133,69 @@ export function normalizeTemplate(input: unknown, strict = false): SpecTemplate 
   };
   const src = isObj(input) ? input : {};
   const d = DEFAULT_SPEC_TEMPLATE;
+  // Stari šabloni: poravnanje zaglavlja je bilo posebno polje
+  const legacyHeaderAlign: SectionAlign | undefined = src.headerAlign === "center" ? "center" : undefined;
 
-  // Delovi: poznati ključevi u poslatom redosledu, bez duplikata; nedostajući na kraj (isključeni)
+  // Delovi: poznati ključevi i dodatna polja u poslatom redosledu, bez duplikata;
+  // nedostajući ugrađeni delovi idu na kraj (isključeni)
   const sections: SpecSection[] = [];
   const seen = new Set<string>();
+  let customCount = 0;
   if (src.sections !== undefined && !Array.isArray(src.sections)) fail("Delovi šablona moraju biti lista.");
   for (const s of Array.isArray(src.sections) ? src.sections : []) {
-    if (!isObj(s) || typeof s.key !== "string" || !(SECTION_KEYS as readonly string[]).includes(s.key) || seen.has(s.key)) {
+    if (!isObj(s) || typeof s.key !== "string" || seen.has(s.key)) {
       fail("Nepoznat ili ponovljen deo šablona.");
       continue;
     }
+    const isCustom = CUSTOM_KEY.test(s.key);
+    if (!isCustom && !oneOf(SECTION_KEYS, s.key)) {
+      fail("Nepoznat ili ponovljen deo šablona.");
+      continue;
+    }
+    if (isCustom && ++customCount > MAX_CUSTOM) {
+      fail(`Najviše ${MAX_CUSTOM} dodatnih polja.`);
+      continue;
+    }
     seen.add(s.key);
-    let title = typeof s.title === "string" ? s.title.trim() : DEFAULT_SECTION_TITLES[s.key as SectionKey];
+    const fallbackTitle = isCustom ? "" : DEFAULT_SECTION_TITLES[s.key as SectionKey];
+    let title = typeof s.title === "string" ? s.title.trim() : fallbackTitle;
     if (title.length > 120) {
       fail("Naslov dela je predugačak (najviše 120 znakova).");
       title = title.slice(0, 120);
     }
-    sections.push({ key: s.key as SectionKey, enabled: s.enabled !== false, title });
+    let width: SectionWidth = "full";
+    if (s.width !== undefined) {
+      if (oneOf(WIDTHS, s.width)) width = s.width;
+      else fail("Neispravna širina dela.");
+    }
+    const defaultAlign = s.key === "header" && legacyHeaderAlign ? legacyHeaderAlign : (DEFAULT_ALIGN[s.key as SectionKey] ?? "left");
+    let align: SectionAlign = defaultAlign;
+    if (s.align !== undefined) {
+      if (oneOf(ALIGNS, s.align)) align = s.align;
+      else fail("Neispravno poravnanje dela.");
+    }
+    const section: SpecSection = { key: s.key as SpecSection["key"], enabled: s.enabled !== false, title, width, align };
+    if (isCustom) {
+      let kind: CustomKind = "text";
+      if (s.kind !== undefined) {
+        if (oneOf(CUSTOM_KINDS, s.kind)) kind = s.kind;
+        else fail("Nepoznata vrsta dodatnog polja.");
+      }
+      let text = typeof s.text === "string" ? s.text.trim() : "";
+      if (s.text !== undefined && typeof s.text !== "string") fail("Tekst dodatnog polja mora biti tekst.");
+      if (text.length > CUSTOM_TEXT_MAX) {
+        fail(`Tekst dodatnog polja je predugačak (najviše ${CUSTOM_TEXT_MAX} znakova).`);
+        text = text.slice(0, CUSTOM_TEXT_MAX);
+      }
+      Object.assign(section, { kind, text, boxed: s.boxed === true });
+    }
+    sections.push(section);
   }
   const missing = SECTION_KEYS.filter((k) => !seen.has(k));
   // Prazan / nepostojeći šablon: podrazumevani raspored
-  if (sections.length === 0) sections.push(...d.sections.map((s) => ({ ...s })));
-  else sections.push(...missing.map((key) => ({ key, enabled: false, title: DEFAULT_SECTION_TITLES[key] })));
+  if (sections.length === 0) {
+    sections.push(...d.sections.map((s) => ({ ...s, ...(s.key === "header" && legacyHeaderAlign ? { align: legacyHeaderAlign } : {}) })));
+  } else sections.push(...missing.map((key) => builtIn(key, false)));
 
   let accentColor = d.accentColor;
   if (src.accentColor !== undefined) {
@@ -130,10 +210,20 @@ export function normalizeTemplate(input: unknown, strict = false): SpecTemplate 
     else fail("Veličina slova mora biti između 8 i 14.");
   }
 
-  let headerAlign = d.headerAlign;
-  if (src.headerAlign !== undefined) {
-    if (src.headerAlign === "left" || src.headerAlign === "center") headerAlign = src.headerAlign;
-    else fail("Neispravno poravnanje zaglavlja.");
+  const style: SpecStyle = { ...DEFAULT_STYLE };
+  if (src.style !== undefined && !isObj(src.style)) fail("Stil šablona nije ispravan.");
+  const srcStyle = isObj(src.style) ? src.style : {};
+  const STYLE_OPTIONS: { [K in keyof SpecStyle]: readonly SpecStyle[K][] } = {
+    header: ["line", "band", "plain"],
+    table: ["grid", "lines", "striped"],
+    total: ["plain", "highlight"],
+    titles: ["plain", "caps", "underline"],
+  };
+  for (const key of Object.keys(STYLE_OPTIONS) as (keyof SpecStyle)[]) {
+    const v = srcStyle[key];
+    if (v === undefined) continue;
+    if (oneOf(STYLE_OPTIONS[key] as readonly string[], v)) (style as unknown as Record<string, string>)[key] = v;
+    else fail("Neispravan stil šablona.");
   }
 
   let shareDays = d.shareDays;
@@ -161,5 +251,5 @@ export function normalizeTemplate(input: unknown, strict = false): SpecTemplate 
     texts[key] = t;
   }
 
-  return { sections, accentColor, fontSize, headerAlign, groupItems: src.groupItems === undefined ? d.groupItems : src.groupItems === true, texts, shareDays };
+  return { sections, accentColor, fontSize, style, groupItems: src.groupItems === undefined ? d.groupItems : src.groupItems === true, texts, shareDays };
 }

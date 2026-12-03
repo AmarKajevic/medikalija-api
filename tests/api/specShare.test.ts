@@ -65,9 +65,9 @@ describe("šablon specifikacije", () => {
     assert.equal(res.status, 200);
     const t = res.body.template;
     assert.deepEqual(t.sections.slice(0, 3), [
-      { key: "totals", enabled: true, title: "Ukupno za uplatu" },
-      { key: "header", enabled: true, title: "" },
-      { key: "items", enabled: false, title: "Stavke" },
+      { key: "totals", enabled: true, title: "Ukupno za uplatu", width: "full", align: "left" },
+      { key: "header", enabled: true, title: "", width: "full", align: "left" },
+      { key: "items", enabled: false, title: "Stavke", width: "full", align: "left" },
     ]);
     assert.equal(t.sections.length, SECTION_KEYS.length);
     assert.ok(t.sections.slice(3).every((s: { enabled: boolean }) => !s.enabled));
@@ -82,6 +82,33 @@ describe("šablon specifikacije", () => {
     assert.deepEqual(reset.body.template, DEFAULT_SPEC_TEMPLATE);
   });
 
+  test("dodatna polja, širina, poravnanje i stil; stari šablon zadržava poravnanje zaglavlja", async () => {
+    const res = await request(app)
+      .put("/api/settings/spec-template")
+      .set(authHeader(admin))
+      .send({
+        sections: [
+          { key: "header", enabled: true, width: "half" },
+          { key: "custom-a1", kind: "text", title: "Broj", text: "  Datum: {datum}  ", width: "half", align: "right", boxed: true },
+          { key: "custom-b2", kind: "space", width: "third" },
+          { key: "qr", width: "twoThirds" },
+        ],
+        style: { header: "band", table: "striped", total: "highlight", titles: "caps" },
+      });
+    assert.equal(res.status, 200);
+    const t = res.body.template;
+    assert.deepEqual(t.sections[1], { key: "custom-a1", enabled: true, title: "Broj", width: "half", align: "right", kind: "text", text: "Datum: {datum}", boxed: true });
+    assert.equal(t.sections[0].width, "half");
+    assert.equal(t.sections[2].kind, "space");
+    assert.equal(t.sections[3].width, "twoThirds");
+    assert.equal(t.sections.length, SECTION_KEYS.length + 2);
+    assert.deepEqual(t.style, { header: "band", table: "striped", total: "highlight", titles: "caps" });
+
+    const legacy = await request(app).put("/api/settings/spec-template").set(authHeader(admin)).send({ headerAlign: "center" });
+    assert.equal(legacy.body.template.sections.find((s: { key: string }) => s.key === "header").align, "center");
+    assert.equal(legacy.body.template.headerAlign, undefined);
+  });
+
   test("odbija neispravne vrednosti i ne-administratore", async () => {
     const put = (body: object, user = admin) => request(app).put("/api/settings/spec-template").set(authHeader(user)).send(body);
     assert.equal((await put({ accentColor: "red" })).status, 400);
@@ -90,6 +117,11 @@ describe("šablon specifikacije", () => {
     assert.equal((await put({ sections: [{ key: "qr" }, { key: "qr" }] })).status, 400);
     assert.equal((await put({ texts: { footer: "x".repeat(500) } })).status, 400);
     assert.equal((await put({ shareDays: 0 })).status, 400);
+    assert.equal((await put({ sections: [{ key: "items", width: "wide" }] })).status, 400);
+    assert.equal((await put({ sections: [{ key: "custom-X!" }] })).status, 400);
+    assert.equal((await put({ sections: [{ key: "custom-a", kind: "image" }] })).status, 400);
+    assert.equal((await put({ sections: Array.from({ length: 13 }, (_, i) => ({ key: `custom-c${i}` })) })).status, 400);
+    assert.equal((await put({ style: { table: "neon" } })).status, 400);
     assert.equal((await put({ fontSize: 10 }, nurse)).status, 403);
   });
 });
