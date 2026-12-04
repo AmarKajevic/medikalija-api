@@ -4,6 +4,8 @@
 // Ista struktura postoji i na frontendu (entities/specTemplate); server je izvor istine i
 // uvek vraća potpun šablon (nedostajuće vrednosti dopunjene podrazumevanim).
 
+import { defaultParts, normalizeParts, type SpecPart } from "./specTemplateParts.js";
+
 export const SECTION_KEYS = ["header", "qr", "docInfo", "patient", "lodging", "physio", "items", "totals", "note", "payment", "signatures"] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
 /** Dodatno polje: "custom-" + kratak id */
@@ -23,6 +25,8 @@ export interface SpecSection {
   title: string;
   width: SectionWidth;
   align: SectionAlign;
+  /** Elementi ugrađenog dela (logo, naziv, kolone, redovi...) redom; vidi specTemplateParts.ts */
+  parts?: SpecPart[];
   /** Samo dodatna polja */
   kind?: CustomKind;
   text?: string;
@@ -84,7 +88,24 @@ const DISABLED_BY_DEFAULT: SectionKey[] = ["signatures", "docInfo"];
 
 export const DEFAULT_STYLE: SpecStyle = { header: "line", table: "grid", total: "plain", titles: "plain" };
 
-const builtIn = (key: SectionKey, enabled: boolean): SpecSection => ({ key, enabled, title: DEFAULT_SECTION_TITLES[key], width: DEFAULT_WIDTH[key] ?? "full", align: DEFAULT_ALIGN[key] ?? "left" });
+const builtIn = (key: SectionKey, enabled: boolean, legacy: Partial<SpecTemplate["texts"]> = DEFAULT_TEXTS): SpecSection => ({
+  key,
+  enabled,
+  title: DEFAULT_SECTION_TITLES[key],
+  width: DEFAULT_WIDTH[key] ?? "full",
+  align: DEFAULT_ALIGN[key] ?? "left",
+  parts: defaultParts(key, legacy),
+});
+
+const DEFAULT_TEXTS: SpecTemplate["texts"] = {
+  paymentInstructions: "Molimo da uplatu izvršite u roku od 8 dana od prijema specifikacije. U svrsi uplate navedite ime i prezime korisnika i period.",
+  legalNote: "",
+  footer: "",
+  signatureLeft: "Sastavio",
+  signatureRight: "Odgovorno lice",
+  responsiblePerson: "",
+  qrCaption: "Skenirajte kod telefonom da vidite specifikaciju na mreži.",
+};
 
 export const DEFAULT_SPEC_TEMPLATE: SpecTemplate = {
   sections: SECTION_KEYS.map((key) => builtIn(key, !DISABLED_BY_DEFAULT.includes(key))),
@@ -92,15 +113,7 @@ export const DEFAULT_SPEC_TEMPLATE: SpecTemplate = {
   fontSize: 11,
   style: DEFAULT_STYLE,
   groupItems: false,
-  texts: {
-    paymentInstructions: "Molimo da uplatu izvršite u roku od 8 dana od prijema specifikacije. U svrsi uplate navedite ime i prezime korisnika i period.",
-    legalNote: "",
-    footer: "",
-    signatureLeft: "Sastavio",
-    signatureRight: "Odgovorno lice",
-    responsiblePerson: "",
-    qrCaption: "Skenirajte kod telefonom da vidite specifikaciju na mreži.",
-  },
+  texts: DEFAULT_TEXTS,
   shareDays: 60,
 };
 
@@ -135,6 +148,24 @@ export function normalizeTemplate(input: unknown, strict = false): SpecTemplate 
   const d = DEFAULT_SPEC_TEMPLATE;
   // Stari šabloni: poravnanje zaglavlja je bilo posebno polje
   const legacyHeaderAlign: SectionAlign | undefined = src.headerAlign === "center" ? "center" : undefined;
+
+  const texts = { ...d.texts };
+  if (src.texts !== undefined && !isObj(src.texts)) fail("Tekstovi šablona nisu ispravni.");
+  const srcTexts = isObj(src.texts) ? src.texts : {};
+  for (const key of Object.keys(TEXT_LIMITS) as (keyof SpecTemplate["texts"])[]) {
+    const v = srcTexts[key];
+    if (v === undefined) continue;
+    if (typeof v !== "string") {
+      fail("Tekstovi šablona moraju biti tekst.");
+      continue;
+    }
+    const t = v.trim();
+    if (t.length > TEXT_LIMITS[key]) {
+      fail(`Tekst je predugačak (najviše ${TEXT_LIMITS[key]} znakova).`);
+      continue;
+    }
+    texts[key] = t;
+  }
 
   // Delovi: poznati ključevi i dodatna polja u poslatom redosledu, bez duplikata;
   // nedostajući ugrađeni delovi idu na kraj (isključeni)
@@ -175,6 +206,7 @@ export function normalizeTemplate(input: unknown, strict = false): SpecTemplate 
       else fail("Neispravno poravnanje dela.");
     }
     const section: SpecSection = { key: s.key as SpecSection["key"], enabled: s.enabled !== false, title, width, align };
+    if (!isCustom) section.parts = normalizeParts(s.key, s.parts, texts, fail);
     if (isCustom) {
       let kind: CustomKind = "text";
       if (s.kind !== undefined) {
@@ -194,8 +226,8 @@ export function normalizeTemplate(input: unknown, strict = false): SpecTemplate 
   const missing = SECTION_KEYS.filter((k) => !seen.has(k));
   // Prazan / nepostojeći šablon: podrazumevani raspored
   if (sections.length === 0) {
-    sections.push(...d.sections.map((s) => ({ ...s, ...(s.key === "header" && legacyHeaderAlign ? { align: legacyHeaderAlign } : {}) })));
-  } else sections.push(...missing.map((key) => builtIn(key, false)));
+    sections.push(...SECTION_KEYS.map((key) => ({ ...builtIn(key, !DISABLED_BY_DEFAULT.includes(key), texts), ...(key === "header" && legacyHeaderAlign ? { align: legacyHeaderAlign } : {}) })));
+  } else sections.push(...missing.map((key) => builtIn(key, false, texts)));
 
   let accentColor = d.accentColor;
   if (src.accentColor !== undefined) {
@@ -231,24 +263,6 @@ export function normalizeTemplate(input: unknown, strict = false): SpecTemplate 
     const n = Number(src.shareDays);
     if (Number.isInteger(n) && n >= 1 && n <= 365) shareDays = n;
     else fail("Trajanje linka mora biti od 1 do 365 dana.");
-  }
-
-  const texts = { ...d.texts };
-  if (src.texts !== undefined && !isObj(src.texts)) fail("Tekstovi šablona nisu ispravni.");
-  const srcTexts = isObj(src.texts) ? src.texts : {};
-  for (const key of Object.keys(TEXT_LIMITS) as (keyof SpecTemplate["texts"])[]) {
-    const v = srcTexts[key];
-    if (v === undefined) continue;
-    if (typeof v !== "string") {
-      fail("Tekstovi šablona moraju biti tekst.");
-      continue;
-    }
-    const t = v.trim();
-    if (t.length > TEXT_LIMITS[key]) {
-      fail(`Tekst je predugačak (najviše ${TEXT_LIMITS[key]} znakova).`);
-      continue;
-    }
-    texts[key] = t;
   }
 
   return { sections, accentColor, fontSize, style, groupItems: src.groupItems === undefined ? d.groupItems : src.groupItems === true, texts, shareDays };
