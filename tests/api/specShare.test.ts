@@ -64,11 +64,14 @@ describe("šablon specifikacije", () => {
       });
     assert.equal(res.status, 200);
     const t = res.body.template;
-    assert.deepEqual(t.sections.slice(0, 3), [
-      { key: "totals", enabled: true, title: "Ukupno za uplatu", width: "full", align: "left" },
-      { key: "header", enabled: true, title: "", width: "full", align: "left" },
-      { key: "items", enabled: false, title: "Stavke", width: "full", align: "left" },
-    ]);
+    assert.deepEqual(
+      t.sections.slice(0, 3).map(({ parts: _p, ...rest }: { parts: unknown }) => rest),
+      [
+        { key: "totals", enabled: true, title: "Ukupno za uplatu", width: "full", align: "left" },
+        { key: "header", enabled: true, title: "", width: "full", align: "left" },
+        { key: "items", enabled: false, title: "Stavke", width: "full", align: "left" },
+      ]
+    );
     assert.equal(t.sections.length, SECTION_KEYS.length);
     assert.ok(t.sections.slice(3).every((s: { enabled: boolean }) => !s.enabled));
     assert.equal(t.accentColor, "#0072b2");
@@ -107,6 +110,49 @@ describe("šablon specifikacije", () => {
     const legacy = await request(app).put("/api/settings/spec-template").set(authHeader(admin)).send({ headerAlign: "center" });
     assert.equal(legacy.body.template.sections.find((s: { key: string }) => s.key === "header").align, "center");
     assert.equal(legacy.body.template.headerAlign, undefined);
+  });
+
+  test("elementi delova: redosled, tekst, dodatni red; stari tekstovi postaju elementi", async () => {
+    const res = await request(app)
+      .put("/api/settings/spec-template")
+      .set(authHeader(admin))
+      .send({
+        sections: [
+          {
+            key: "header",
+            parts: [
+              { key: "name", text: "  DOM {ustanova} ", size: "large", bold: true },
+              { key: "line-x1", text: "Žiro: {racun}", color: "accent" },
+              { key: "logo", enabled: false, text: "ignorisano" },
+            ],
+          },
+          { key: "totals", parts: [{ key: "grand", enabled: false, text: "ZA UPLATU" }] },
+        ],
+        texts: { paymentInstructions: "Uplata do 10. u mesecu", signatureRight: "Direktor", responsiblePerson: "Petar Petrović" },
+      });
+    assert.equal(res.status, 200);
+    const t = res.body.template;
+    const header = t.sections[0].parts;
+    assert.deepEqual(header.slice(0, 3).map((p: { key: string }) => p.key), ["name", "line-x1", "logo"]);
+    assert.equal(header[0].text, "DOM {ustanova}");
+    assert.equal(header[1].color, "accent");
+    assert.equal(header[2].enabled, false);
+    assert.equal(header[2].text, "");
+    assert.ok(header.some((p: { key: string }) => p.key === "subtitle"), "nedostajući elementi se dopunjuju");
+    const grand = t.sections[1].parts.find((p: { key: string }) => p.key === "grand");
+    assert.equal(grand.enabled, true, "ukupno za uplatu se ne može isključiti");
+    assert.equal(grand.text, "ZA UPLATU");
+    // Stari tekstovi (uputstvo, potpisi) kao početni tekst elemenata
+    const payment = t.sections.find((s: { key: string }) => s.key === "payment").parts;
+    assert.equal(payment.find((p: { key: string }) => p.key === "instructions").text, "Uplata do 10. u mesecu");
+    const sigs = t.sections.find((s: { key: string }) => s.key === "signatures").parts;
+    assert.equal(sigs.find((p: { key: string }) => p.key === "right").text, "Direktor\nPetar Petrović");
+
+    const put = (body: object) => request(app).put("/api/settings/spec-template").set(authHeader(admin)).send(body);
+    assert.equal((await put({ sections: [{ key: "header", parts: [{ key: "hack" }] }] })).status, 400);
+    assert.equal((await put({ sections: [{ key: "items", parts: [{ key: "line-a1" }] }] })).status, 400, "tabele nemaju dodatne redove");
+    assert.equal((await put({ sections: [{ key: "header", parts: [{ key: "name", size: "huge" }] }] })).status, 400);
+    assert.equal((await put({ sections: [{ key: "header", parts: [{ key: "name", text: "x".repeat(600) }] }] })).status, 400);
   });
 
   test("odbija neispravne vrednosti i ne-administratore", async () => {
