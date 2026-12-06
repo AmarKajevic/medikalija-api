@@ -34,14 +34,25 @@ export interface SpecSection {
 }
 
 export interface SpecStyle {
-  /** Zaglavlje ustanove: linija ispod, traka u boji ili bez ukrasa */
-  header: "line" | "band" | "plain";
-  /** Tabele: sve linije, samo vodoravne ili naizmenično senčeni redovi */
-  table: "grid" | "lines" | "striped";
-  /** Red "ukupno za uplatu": običan ili istaknut bojom */
-  total: "plain" | "highlight";
-  /** Naslovi delova: obični, velikim slovima ili podvučeni */
-  titles: "plain" | "caps" | "underline";
+  /** Zaglavlje ustanove: linija ispod, traka u boji, svetla kartica ili bez ukrasa */
+  header: "line" | "band" | "card" | "plain";
+  /** Tabele: sve linije, samo vodoravne, naizmenično senčeni redovi ili meke (bez uspravnih linija) */
+  table: "grid" | "lines" | "striped" | "soft";
+  /** Iznos za uplatu: običan red, istaknut red ili velik okvir ispod obračuna */
+  total: "plain" | "highlight" | "callout";
+  /** Naslovi delova: obični, velikim slovima, podvučeni ili sa trakom u boji levo */
+  titles: "plain" | "caps" | "underline" | "bar";
+  /** Traka u boji naglaska na vrhu strane */
+  stripe: boolean;
+}
+
+/** QR kod: pregled specifikacije na mreži, nalog za plaćanje (NBS IPS QR) ili oba */
+export interface SpecQr {
+  mode: "link" | "payment" | "both";
+  /** Šifra plaćanja (SF), tri cifre */
+  paymentCode: string;
+  /** Svrha plaćanja (S), najviše 35 znakova posle zamene polja */
+  purpose: string;
 }
 
 export interface SpecTemplate {
@@ -65,6 +76,7 @@ export interface SpecTemplate {
   };
   /** Koliko dana važi link za pregled na mreži (QR kod i mejl) */
   shareDays: number;
+  qr: SpecQr;
 }
 
 export const DEFAULT_SECTION_TITLES: Record<SectionKey, string> = {
@@ -77,7 +89,7 @@ export const DEFAULT_SECTION_TITLES: Record<SectionKey, string> = {
   totals: "Konačan obračun",
   note: "Napomena:",
   payment: "Podaci za uplatu",
-  qr: "Pregled na mreži",
+  qr: "",
   signatures: "",
 };
 
@@ -86,7 +98,8 @@ const DEFAULT_ALIGN: Partial<Record<SectionKey, SectionAlign>> = { patient: "cen
 const DEFAULT_WIDTH: Partial<Record<SectionKey, SectionWidth>> = { header: "twoThirds", qr: "third" };
 const DISABLED_BY_DEFAULT: SectionKey[] = ["signatures", "docInfo"];
 
-export const DEFAULT_STYLE: SpecStyle = { header: "line", table: "grid", total: "plain", titles: "plain" };
+export const DEFAULT_STYLE: SpecStyle = { header: "line", table: "grid", total: "highlight", titles: "plain", stripe: false };
+export const DEFAULT_QR: SpecQr = { mode: "payment", paymentCode: "221", purpose: "Smeštaj {korisnik}" };
 
 const builtIn = (key: SectionKey, enabled: boolean, legacy: Partial<SpecTemplate["texts"]> = DEFAULT_TEXTS): SpecSection => ({
   key,
@@ -115,6 +128,7 @@ export const DEFAULT_SPEC_TEMPLATE: SpecTemplate = {
   groupItems: false,
   texts: DEFAULT_TEXTS,
   shareDays: 60,
+  qr: DEFAULT_QR,
 };
 
 const TEXT_LIMITS: Record<keyof SpecTemplate["texts"], number> = {
@@ -246,12 +260,20 @@ export function normalizeTemplate(input: unknown, strict = false): SpecTemplate 
   if (src.style !== undefined && !isObj(src.style)) fail("Stil šablona nije ispravan.");
   const srcStyle = isObj(src.style) ? src.style : {};
   const STYLE_OPTIONS: { [K in keyof SpecStyle]: readonly SpecStyle[K][] } = {
-    header: ["line", "band", "plain"],
-    table: ["grid", "lines", "striped"],
-    total: ["plain", "highlight"],
-    titles: ["plain", "caps", "underline"],
+    header: ["line", "band", "card", "plain"],
+    table: ["grid", "lines", "striped", "soft"],
+    total: ["plain", "highlight", "callout"],
+    titles: ["plain", "caps", "underline", "bar"],
+    stripe: [true, false],
   };
   for (const key of Object.keys(STYLE_OPTIONS) as (keyof SpecStyle)[]) {
+    if (key === "stripe") {
+      if (srcStyle.stripe !== undefined) {
+        if (typeof srcStyle.stripe === "boolean") style.stripe = srcStyle.stripe;
+        else fail("Neispravan stil šablona.");
+      }
+      continue;
+    }
     const v = srcStyle[key];
     if (v === undefined) continue;
     if (oneOf(STYLE_OPTIONS[key] as readonly string[], v)) (style as unknown as Record<string, string>)[key] = v;
@@ -265,5 +287,21 @@ export function normalizeTemplate(input: unknown, strict = false): SpecTemplate 
     else fail("Trajanje linka mora biti od 1 do 365 dana.");
   }
 
-  return { sections, accentColor, fontSize, style, groupItems: src.groupItems === undefined ? d.groupItems : src.groupItems === true, texts, shareDays };
+  const qr: SpecQr = { ...DEFAULT_QR };
+  if (src.qr !== undefined && !isObj(src.qr)) fail("Podešavanja QR koda nisu ispravna.");
+  const srcQr = isObj(src.qr) ? src.qr : {};
+  if (srcQr.mode !== undefined) {
+    if (oneOf(["link", "payment", "both"] as const, srcQr.mode)) qr.mode = srcQr.mode;
+    else fail("Neispravna vrsta QR koda.");
+  }
+  if (srcQr.paymentCode !== undefined) {
+    if (typeof srcQr.paymentCode === "string" && /^\d{3}$/.test(srcQr.paymentCode.trim())) qr.paymentCode = srcQr.paymentCode.trim();
+    else fail("Šifra plaćanja mora imati tri cifre (npr. 221).");
+  }
+  if (srcQr.purpose !== undefined) {
+    if (typeof srcQr.purpose === "string" && srcQr.purpose.trim().length <= 120 && !srcQr.purpose.includes("|")) qr.purpose = srcQr.purpose.trim();
+    else fail("Svrha plaćanja nije ispravna (najviše 120 znakova, bez znaka |).");
+  }
+
+  return { sections, accentColor, fontSize, style, groupItems: src.groupItems === undefined ? d.groupItems : src.groupItems === true, texts, shareDays, qr };
 }

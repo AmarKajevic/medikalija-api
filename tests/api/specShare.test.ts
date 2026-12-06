@@ -10,7 +10,7 @@ import SocialProfile from "../../models/SocialProfile.js";
 import AuditLog from "../../models/AuditLog.js";
 import { setMailTransport } from "../../utils/mailer.js";
 import { settleActivityLog } from "../../services/activityLog.js";
-import { DEFAULT_SPEC_TEMPLATE, SECTION_KEYS } from "../../services/specTemplate.js";
+import { DEFAULT_SPEC_TEMPLATE, SECTION_KEYS, normalizeTemplate } from "../../services/specTemplate.js";
 import { DAY_MS, authHeader, createPatient, createUser, useTestDatabase, type UserDoc } from "../helpers/setup.js";
 
 useTestDatabase();
@@ -105,7 +105,7 @@ describe("šablon specifikacije", () => {
     assert.equal(t.sections[2].kind, "space");
     assert.equal(t.sections[3].width, "twoThirds");
     assert.equal(t.sections.length, SECTION_KEYS.length + 2);
-    assert.deepEqual(t.style, { header: "band", table: "striped", total: "highlight", titles: "caps" });
+    assert.deepEqual(t.style, { header: "band", table: "striped", total: "highlight", titles: "caps", stripe: false });
 
     const legacy = await request(app).put("/api/settings/spec-template").set(authHeader(admin)).send({ headerAlign: "center" });
     assert.equal(legacy.body.template.sections.find((s: { key: string }) => s.key === "header").align, "center");
@@ -153,6 +153,19 @@ describe("šablon specifikacije", () => {
     assert.equal((await put({ sections: [{ key: "items", parts: [{ key: "line-a1" }] }] })).status, 400, "tabele nemaju dodatne redove");
     assert.equal((await put({ sections: [{ key: "header", parts: [{ key: "name", size: "huge" }] }] })).status, 400);
     assert.equal((await put({ sections: [{ key: "header", parts: [{ key: "name", text: "x".repeat(600) }] }] })).status, 400);
+  });
+
+  test("QR kod za plaćanje i novi stilovi", async () => {
+    const put = (body: object) => request(app).put("/api/settings/spec-template").set(authHeader(admin)).send(body);
+    const res = await put({ qr: { mode: "payment", paymentCode: " 289 ", purpose: "Smeštaj {korisnik}" }, style: { header: "card", table: "soft", total: "callout", titles: "bar", stripe: true } });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.template.qr, { mode: "payment", paymentCode: "289", purpose: "Smeštaj {korisnik}" });
+    assert.deepEqual(res.body.template.style, { header: "card", table: "soft", total: "callout", titles: "bar", stripe: true });
+    assert.deepEqual(normalizeTemplate(null).qr, DEFAULT_SPEC_TEMPLATE.qr);
+    assert.equal((await put({ qr: { mode: "bank" } })).status, 400);
+    assert.equal((await put({ qr: { paymentCode: "22" } })).status, 400);
+    assert.equal((await put({ qr: { purpose: "a|b" } })).status, 400);
+    assert.equal((await put({ style: { stripe: "da" } })).status, 400);
   });
 
   test("odbija neispravne vrednosti i ne-administratore", async () => {
