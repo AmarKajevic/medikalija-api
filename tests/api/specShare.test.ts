@@ -155,14 +155,19 @@ describe("šablon specifikacije", () => {
     assert.equal((await put({ sections: [{ key: "header", parts: [{ key: "name", text: "x".repeat(600) }] }] })).status, 400);
   });
 
-  test("QR kod za plaćanje i novi stilovi", async () => {
+  test("dugme Plati uz QR kod i novi stilovi; stari oblik QR podešavanja se prevodi", async () => {
     const put = (body: object) => request(app).put("/api/settings/spec-template").set(authHeader(admin)).send(body);
-    const res = await put({ qr: { mode: "payment", paymentCode: " 289 ", purpose: "Smeštaj {korisnik}" }, style: { header: "card", table: "soft", total: "callout", titles: "bar", stripe: true } });
+    const res = await put({ qr: { pay: false, paymentCode: " 289 ", purpose: "Smeštaj {korisnik}" }, style: { header: "card", table: "soft", total: "callout", titles: "bar", stripe: true } });
     assert.equal(res.status, 200);
-    assert.deepEqual(res.body.template.qr, { mode: "payment", paymentCode: "289", purpose: "Smeštaj {korisnik}" });
+    assert.deepEqual(res.body.template.qr, { pay: false, paymentCode: "289", purpose: "Smeštaj {korisnik}" });
     assert.deepEqual(res.body.template.style, { header: "card", table: "soft", total: "callout", titles: "bar", stripe: true });
     assert.deepEqual(normalizeTemplate(null).qr, DEFAULT_SPEC_TEMPLATE.qr);
-    assert.equal((await put({ qr: { mode: "bank" } })).status, 400);
+    assert.equal(normalizeTemplate({ qr: { mode: "link" } }).qr.pay, false);
+    assert.equal(normalizeTemplate({ qr: { mode: "both" } }).qr.pay, true);
+    // Stari elementi drugog QR koda se pri čitanju odbacuju
+    const old = normalizeTemplate({ sections: [{ key: "qr", parts: [{ key: "code" }, { key: "pay" }, { key: "payCaption" }] }] });
+    assert.deepEqual(old.sections[0]!.parts!.map((p) => p.key), ["code", "caption", "url"]);
+    assert.equal((await put({ qr: { pay: "da" } })).status, 400);
     assert.equal((await put({ qr: { paymentCode: "22" } })).status, 400);
     assert.equal((await put({ qr: { purpose: "a|b" } })).status, 400);
     assert.equal((await put({ style: { stripe: "da" } })).status, 400);

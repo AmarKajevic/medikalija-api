@@ -139,11 +139,9 @@ export const PART_CATALOG: Record<string, { defs: PartDef[]; custom?: PartGroup;
     custom: "line",
     customLabel: "Red teksta",
     defs: [
-      { key: "code", group: "line", label: "QR kod za pregled", text: "", noText: true },
+      { key: "code", group: "line", label: "QR kod", text: "", noText: true, required: true },
       { key: "caption", group: "line", label: "Tekst uz kod", text: "", size: "small" },
       { key: "url", group: "line", label: "Adresa linka", text: "{link}", size: "small", color: "muted" },
-      { key: "pay", group: "line", label: "QR kod za plaćanje", text: "", noText: true },
-      { key: "payCaption", group: "line", label: "Tekst uz kod za plaćanje", text: "Platite skeniranjem u aplikaciji svoje banke.", size: "small" },
     ],
   },
   signatures: {

@@ -46,9 +46,13 @@ export interface SpecStyle {
   stripe: boolean;
 }
 
-/** QR kod: pregled specifikacije na mreži, nalog za plaćanje (NBS IPS QR) ili oba */
+/**
+ * QR kod na specifikaciji otvara stranicu za pregled (bez prijave). Na toj stranici može biti
+ * dugme "Plati" sa podacima za uplatu i NBS IPS QR kodom za aplikaciju banke.
+ */
 export interface SpecQr {
-  mode: "link" | "payment" | "both";
+  /** Dugme "Plati" na stranici za pregled */
+  pay: boolean;
   /** Šifra plaćanja (SF), tri cifre */
   paymentCode: string;
   /** Svrha plaćanja (S), najviše 35 znakova posle zamene polja */
@@ -89,7 +93,7 @@ export const DEFAULT_SECTION_TITLES: Record<SectionKey, string> = {
   totals: "Konačan obračun",
   note: "Napomena:",
   payment: "Podaci za uplatu",
-  qr: "",
+  qr: "Pregled na mreži",
   signatures: "",
 };
 
@@ -99,7 +103,7 @@ const DEFAULT_WIDTH: Partial<Record<SectionKey, SectionWidth>> = { header: "twoT
 const DISABLED_BY_DEFAULT: SectionKey[] = ["signatures", "docInfo"];
 
 export const DEFAULT_STYLE: SpecStyle = { header: "line", table: "grid", total: "highlight", titles: "plain", stripe: false };
-export const DEFAULT_QR: SpecQr = { mode: "payment", paymentCode: "221", purpose: "Smeštaj {korisnik}" };
+export const DEFAULT_QR: SpecQr = { pay: true, paymentCode: "221", purpose: "Smeštaj {korisnik}" };
 
 const builtIn = (key: SectionKey, enabled: boolean, legacy: Partial<SpecTemplate["texts"]> = DEFAULT_TEXTS): SpecSection => ({
   key,
@@ -117,7 +121,7 @@ const DEFAULT_TEXTS: SpecTemplate["texts"] = {
   signatureLeft: "Sastavio",
   signatureRight: "Odgovorno lice",
   responsiblePerson: "",
-  qrCaption: "Skenirajte kod telefonom da vidite specifikaciju na mreži.",
+  qrCaption: "Skenirajte kod telefonom: vidite specifikaciju i možete odmah da platite.",
 };
 
 export const DEFAULT_SPEC_TEMPLATE: SpecTemplate = {
@@ -290,10 +294,11 @@ export function normalizeTemplate(input: unknown, strict = false): SpecTemplate 
   const qr: SpecQr = { ...DEFAULT_QR };
   if (src.qr !== undefined && !isObj(src.qr)) fail("Podešavanja QR koda nisu ispravna.");
   const srcQr = isObj(src.qr) ? src.qr : {};
-  if (srcQr.mode !== undefined) {
-    if (oneOf(["link", "payment", "both"] as const, srcQr.mode)) qr.mode = srcQr.mode;
-    else fail("Neispravna vrsta QR koda.");
-  }
+  // Stari oblik ({ mode: "link" | "payment" | "both" }): "link" = bez dugmeta Plati
+  if (srcQr.pay !== undefined) {
+    if (typeof srcQr.pay === "boolean") qr.pay = srcQr.pay;
+    else fail("Neispravno podešavanje dugmeta Plati.");
+  } else if (srcQr.mode !== undefined) qr.pay = srcQr.mode !== "link";
   if (srcQr.paymentCode !== undefined) {
     if (typeof srcQr.paymentCode === "string" && /^\d{3}$/.test(srcQr.paymentCode.trim())) qr.paymentCode = srcQr.paymentCode.trim();
     else fail("Šifra plaćanja mora imati tri cifre (npr. 221).");
