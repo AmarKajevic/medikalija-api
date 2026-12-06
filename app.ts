@@ -39,6 +39,7 @@ import medicalReportsRouter from "./routes/medicalReports.js"
 import socialNotesRouter from "./routes/socialNotes.js"
 import socialDossierRouter from "./routes/socialDossier.js";
 import publicShareRouter from "./routes/publicShare.js";
+import paymentsRouter from "./routes/payments.js";
 
 // Express aplikacija bez pokretanja servera — koriste je index.ts i testovi.
 const app = express();
@@ -120,6 +121,7 @@ app.use("/api/physio-reports", physioReportsRouter);
 app.use("/api/social-notes", socialNotesRouter);
 app.use("/api/social", socialDossierRouter);
 app.use("/api/public", publicShareRouter);
+app.use("/api/payments", paymentsRouter);
 
 // Nepoznata ruta: JSON umesto Express HTML stranice
 app.use("/api", (_req: Request, res: Response) => {

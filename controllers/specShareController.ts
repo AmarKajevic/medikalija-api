@@ -12,6 +12,9 @@ import Patient from "../models/Patient.js";
 import SocialProfile from "../models/SocialProfile.js";
 import GlobalSetting, { DEFAULT_FACILITY, FACILITY_FIELDS } from "../models/GlobalSetting.js";
 import { normalizeTemplate } from "../services/specTemplate.js";
+import SpecPayment from "../models/SpecPayment.js";
+import { paymentSummary } from "../services/payments/payments.js";
+import { activeProvider } from "../services/payments/provider.js";
 import { appUrl, hashToken } from "../services/auth/links.js";
 import { requireSecret } from "../utils/env.js";
 import { isMailEnabled, linkEmail, sendMail } from "../utils/mailer.js";
@@ -225,20 +228,80 @@ export const emailSpecification = async (req: Request, res: Response) => {
 };
 
 /** GET /api/public/spec/:token — javni pregled (bez prijave), samo snimak dokumenta */
+/** Važeći link po tokenu, ili poruka (404 nepoznat, 410 poništen/istekao) */
+async function shareByToken(raw: unknown) {
+  if (typeof raw !== "string" || raw.length < 20 || raw.length > 100) return { error: "Link nije ispravan.", status: 404 } as const;
+  const share = await SpecShare.findOne({ tokenHash: hashToken(raw) }).select("specification patient snapshot expiresAt revokedAt").lean();
+  if (!share) return { error: "Link nije ispravan ili je uklonjen.", status: 404 } as const;
+  if (share.revokedAt) return { error: "Link je poništen. Zatražite novu specifikaciju od doma.", status: 410 } as const;
+  if (share.expiresAt <= new Date()) return { error: "Link je istekao. Zatražite novu specifikaciju od doma.", status: 410 } as const;
+  return { share } as const;
+}
+
 export const viewShare = async (req: Request, res: Response) => {
   try {
-    const raw = req.params.token;
-    if (typeof raw !== "string" || raw.length < 20 || raw.length > 100) return bad(res, "Link nije ispravan.", 404);
-    const share = await SpecShare.findOne({ tokenHash: hashToken(raw) }).select("snapshot expiresAt revokedAt").lean();
-    if (!share) return bad(res, "Link nije ispravan ili je uklonjen.", 404);
-    if (share.revokedAt) return bad(res, "Link je poništen. Zatražite novu specifikaciju od doma.", 410);
-    if (share.expiresAt <= new Date()) return bad(res, "Link je istekao. Zatražite novu specifikaciju od doma.", 410);
+    const found = await shareByToken(req.params.token);
+    if ("error" in found) return bad(res, found.error!, found.status);
+    const { share } = found;
     await SpecShare.updateOne({ _id: share._id }, { $inc: { views: 1 }, $set: { lastViewedAt: new Date() } });
     res.set("X-Robots-Tag", "noindex, nofollow");
     // Linkovi napravljeni pre novih mogućnosti šablona dobijaju podrazumevane širine i stil
     const snapshot = isObj(share.snapshot) ? { ...share.snapshot, template: normalizeTemplate(share.snapshot.template) } : share.snapshot;
-    res.json({ success: true, snapshot, expiresAt: share.expiresAt });
+    const payment = await paymentSummary(share.specification);
+    res.json({ success: true, snapshot, expiresAt: share.expiresAt, payment, cardPayments: activeProvider()?.label ?? null });
   } catch (err) {
     res.status(500).json({ success: false, message: errorMessage(err) });
+  }
+};
+
+/** Status uplate (stranica za pregled ga proverava posle povratka sa plaćanja) */
+export const shareStatus = async (req: Request, res: Response) => {
+  try {
+    const found = await shareByToken(req.params.token);
+    if ("error" in found) return bad(res, found.error!, found.status);
+    res.set("X-Robots-Tag", "noindex, nofollow");
+    res.json({ success: true, payment: await paymentSummary(found.share.specification) });
+  } catch (err) {
+    res.status(500).json({ success: false, message: errorMessage(err) });
+  }
+};
+
+/**
+ * Onlajn plaćanje sa stranice za pregled: iznos je iz snimka na serveru (nikad iz zahteva),
+ * zapis uplate "pending", pa preusmeravanje na stranicu provajdera.
+ */
+export const startCheckout = async (req: Request, res: Response) => {
+  try {
+    const provider = activeProvider();
+    if (!provider) return bad(res, "Plaćanje karticom nije uključeno. Platite uplatom na račun.", 503);
+    const token = req.params.token as string;
+    const found = await shareByToken(token);
+    if ("error" in found) return bad(res, found.error!, found.status);
+    const { share } = found;
+    const snap = (isObj(share.snapshot) ? share.snapshot : {}) as Record<string, unknown>;
+    const amountRSD = Math.round(Number(snap.totalRSD) * 100) / 100;
+    if (!(amountRSD > 0)) return bad(res, "Nema iznosa za uplatu.");
+    const summary = await paymentSummary(share.specification);
+    if (summary.status === "paid") return bad(res, "Specifikacija je već plaćena.", 409);
+
+    const payment = await SpecPayment.create({ specification: share.specification, patient: share.patient, share: share._id, amountRSD, method: "card", status: "pending", provider: provider.id });
+    const back = shareUrl(token);
+    try {
+      const session = await provider.createCheckout({
+        paymentId: String(payment._id),
+        amountRSD,
+        description: `Smeštaj — ${String(snap.patientName ?? "").slice(0, 60)}`,
+        returnUrl: `${back}?placanje=uspeh`,
+        cancelUrl: `${back}?placanje=otkazano`,
+      });
+      await SpecPayment.updateOne({ _id: payment._id }, { $set: { providerRef: session.providerRef } });
+      res.json({ success: true, redirectUrl: session.redirectUrl });
+    } catch (err) {
+      await SpecPayment.updateOne({ _id: payment._id }, { $set: { status: "failed", note: "Provajder nije otvorio plaćanje" } });
+      throw err;
+    }
+  } catch (err) {
+    res.status(502).json({ success: false, message: "Plaćanje trenutno nije dostupno. Pokušajte ponovo ili platite uplatom na račun." });
+    console.error("checkout:", errorMessage(err));
   }
 };

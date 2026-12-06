@@ -1,3 +1,4 @@
+import { getSpecPayment, setSpecPayment } from "../controllers/paymentsController.js";
 import express from "express"
 import authMiddleware from "../middleware/authMiddleware.js"
 import { requireManager } from "../middleware/requireRole.js"
@@ -12,6 +13,8 @@ router.post("/:id/share", authMiddleware, requireManager, createShare)
 router.delete("/:id/shares", authMiddleware, requireManager, revokeShares)
 router.get("/:id/recipients", authMiddleware, requireManager, getRecipients)
 router.post("/:id/email", authMiddleware, requireManager, emailSpecification)
+router.get("/:id/payment", authMiddleware, requireManager, getSpecPayment)
+router.post("/:id/payment", authMiddleware, requireManager, setSpecPayment)
 
 
 router.get("/:patientId", authMiddleware, getSpecification)
