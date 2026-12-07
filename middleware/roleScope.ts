@@ -23,6 +23,8 @@ const SCOPES: Record<string, Rule[]> = {
     ["*", "/api/social-notes"],
     // Socijalni dosije: lični podaci, procene, individualni plan, rokovi
     ["*", "/api/social"],
+    // Usluge perionice veša i higijenski paketi (naplatu od doma odobrava uprava)
+    ["*", "/api/supplies"],
     // Samo raspored perioda (datumi), ne i same specifikacije
     ["GET", /^\/api\/specification\/[^/]+\/future-spec-periods$/],
     ["*", "/api/calendar"],
@@ -39,6 +41,8 @@ const SCOPES: Record<string, Rule[]> = {
     [["GET", "POST", "DELETE"], "/api/nurse-entries"],
     // Vrste fizikalne terapije (bez cena)
     ["GET", "/api/physio-prices/kinds"],
+    // "Osnovno" na kartonu korisnika (pokretljivost, perionica, higijenski paket)
+    ["GET", /^\/api\/supplies\/patient\/[^/]+\/facts$/],
     // Izveštaji fizioterapeuta
     ["*", "/api/physio-reports"],
     ["*", "/api/calendar"],
@@ -54,6 +58,8 @@ const SCOPES: Record<string, Rule[]> = {
     ["GET", "/api/patient"],
     [["GET", "POST", "DELETE"], "/api/nurse-entries"],
     ["GET", "/api/care-tasks"],
+    // "Osnovno" na kartonu korisnika (pokretljivost, perionica, higijenski paket)
+    ["GET", /^\/api\/supplies\/patient\/[^/]+\/facts$/],
     ["*", "/api/calendar"],
     ["GET", "/api/dashboard"],
     ["*", "/api/notifications"],

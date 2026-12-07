@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
+import SupplyEntry from "../models/SupplyEntry.js";
 import NurseEntry, { ENTRY_STATUSES, ENTRY_TYPES, type EntryStatus, type EntryType } from "../models/NurseEntry.js";
 import { isManagerRole } from "../middleware/requireRole.js";
 import { errorMessage, statusOf } from "../utils/errors.js";
@@ -77,11 +78,24 @@ export const list = async (req: Request, res: Response) => {
 // GET /api/nurse-entries/pending-summary  → ukupno i po pacijentu (za meni i profil)
 export const pendingSummary = async (_req: Request, res: Response) => {
   try {
-    const rows = await NurseEntry.aggregate<{ _id: mongoose.Types.ObjectId; count: number; oldest: Date }>([
-      { $match: { status: { $in: ["pending", "processing"] } } },
-      { $group: { _id: "$patient", count: { $sum: 1 }, oldest: { $min: "$performedAt" } } },
-      { $sort: { oldest: 1 } },
+    type Row = { _id: mongoose.Types.ObjectId; count: number; oldest: Date };
+    const [nurse, supplies] = await Promise.all([
+      NurseEntry.aggregate<Row>([
+        { $match: { status: { $in: ["pending", "processing"] } } },
+        { $group: { _id: "$patient", count: { $sum: 1 }, oldest: { $min: "$performedAt" } } },
+      ]),
+      // Perionica / higijenski paket od doma koje je uneo socijalni radnik
+      SupplyEntry.aggregate<Row>([
+        { $match: { status: { $in: ["pending", "processing"] } } },
+        { $group: { _id: "$patient", count: { $sum: 1 }, oldest: { $min: "$date" } } },
+      ]),
     ]);
+    const merged = new Map<string, Row>();
+    for (const r of [...nurse, ...supplies]) {
+      const prev = merged.get(String(r._id));
+      merged.set(String(r._id), prev ? { _id: r._id, count: prev.count + r.count, oldest: prev.oldest < r.oldest ? prev.oldest : r.oldest } : r);
+    }
+    const rows = [...merged.values()].sort((a, b) => +new Date(a.oldest) - +new Date(b.oldest));
     res.json({
       success: true,
       total: rows.reduce((s, r) => s + r.count, 0),

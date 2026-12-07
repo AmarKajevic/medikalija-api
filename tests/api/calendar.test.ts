@@ -88,6 +88,21 @@ describe("osnovno", () => {
     const events = await list("2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z", `&patientId=${patient._id}`);
     assert.deepEqual(events.map((e) => e.title), ["Pregled"]);
   });
+
+  test("novi korisnik (još bez kartona): ime i prezime na terminu; sestra kuca naziv koji nije u listi", async () => {
+    const res = await create({ title: "Prvi pregled — prijem", allDay: false, start: "2026-11-10T09:00:00.000Z", end: "2026-11-10T09:30:00.000Z", guestName: "  Marko   Marković " }, nurse);
+    assert.equal(res.status, 201, res.body.message);
+    const [e] = (await list("2026-11-10T00:00:00Z", "2026-11-11T00:00:00Z")) as Array<Occ & { guestName: string; patient: unknown }>;
+    assert.equal(e!.guestName, "Marko Marković");
+    assert.equal(e!.patient, null);
+    assert.equal(e!.title, "Prvi pregled — prijem");
+
+    // Izabran postojeći korisnik: ime novog korisnika se ne čuva
+    const patient = await createPatient();
+    await create({ title: "Pregled", allDay: true, start: "2026-11-12", end: "2026-11-12", patientId: String(patient._id), guestName: "Neko" });
+    const [p] = (await list("2026-11-12T00:00:00Z", "2026-11-13T00:00:00Z")) as Array<Occ & { guestName: string }>;
+    assert.equal(p!.guestName, "");
+  });
 });
 
 describe("ponavljanje", () => {

@@ -136,6 +136,8 @@ export interface Occurrence {
   location: string;
   calendar: string;
   patient: { _id: string; name: string; lastName: string } | null;
+  /** Novi korisnik (još nema karton): ime i prezime */
+  guestName: string;
   allDay: boolean;
   /** Celodnevni: "YYYY-MM-DD" (kraj uključiv); po satima: ISO trenutak */
   start: string;
@@ -170,6 +172,7 @@ function shape(e: Populated, timing: Timing, occStart: Date, occEnd: Date, first
     location: e.location ?? "",
     calendar: categoryOf(e.calendar),
     patient: e.patient && "name" in e.patient ? { _id: String(e.patient._id), name: e.patient.name, lastName: e.patient.lastName } : null,
+    guestName: e.patient ? "" : (e.guestName ?? ""),
     allDay: timing.allDay,
     start: fmt(occStart, false),
     end: fmt(occEnd, true),
@@ -259,6 +262,7 @@ export interface EventInput {
   location: string;
   calendar: string;
   patient: Types.ObjectId | null;
+  guestName: string;
   allDay: boolean;
   start: Date;
   end: Date;
@@ -308,6 +312,8 @@ export async function parseEventInput(body: Record<string, unknown>): Promise<Ev
     location: text(body.location, 200),
     calendar,
     patient,
+    // Novi korisnik samo kad nije izabran postojeći
+    guestName: patient ? "" : text(body.guestName, 120).replace(/\s+/g, " "),
     allDay,
     start,
     end,

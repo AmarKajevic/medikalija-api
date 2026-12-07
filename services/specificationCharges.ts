@@ -21,6 +21,7 @@ import type { UserAttrs } from "../models/User.js";
 import { MANAGER_ROLES, isManagerRole } from "../middleware/requireRole.js";
 import { httpError } from "../utils/errors.js";
 import { getActiveSpecification, resolveTargetSpecification } from "./getOrCreateActiveSpecification.js";
+import SupplyEntry from "../models/SupplyEntry.js";
 import NurseEntry from "../models/NurseEntry.js";
 
 export { MANAGER_ROLES, httpError };
@@ -393,7 +394,7 @@ export async function addExtraCharge(spec: SpecificationDoc, { label, amount, us
 // vratio na odobrenje ako se stavka obriše.
 export async function addServiceCharge(
   spec: SpecificationDoc,
-  { name, times, unitPrice, createdBy, category = "care" }: { name: string; times: number; unitPrice: number; createdBy: Types.ObjectId; category?: "care" | "physio" | "professional" }
+  { name, times, unitPrice, createdBy, category = "care" }: { name: string; times: number; unitPrice: number; createdBy: Types.ObjectId; category?: "care" | "physio" | "professional" | "laundry" | "hygiene" }
 ) {
   const price = round2(times * Math.max(Number(unitPrice) || 0, 0));
   const { spec: saved, result: itemId } = await mutateSpec(spec, (s) => {
@@ -443,6 +444,11 @@ export async function removeSpecItem(specId: Id, itemId: Id) {
   }
 
   await reopenNurseEntries(usedIds, removed._id);
+  // Perionica / higijenski paket: unos se vraća na odobrenje
+  await SupplyEntry.updateMany(
+    { specItem: removed._id, status: "accepted" },
+    { $set: { status: "pending", reviewedBy: null, reviewedAt: null, specification: null, specItem: null, chargedPrice: 0 } }
+  );
   return { specification: saved, fullyReverted };
 }
 
