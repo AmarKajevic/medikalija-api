@@ -1,3 +1,4 @@
+import { currentScale, SCALE_VERSION, type ScaleScores } from "../services/social/supportScale.js";
 import mongoose, { type InferSchemaType } from "mongoose";
 
 // Stručni dokumenti socijalnog radnika (Pravilnik o bližim uslovima i standardima za pružanje
@@ -60,8 +61,10 @@ const socialDocumentSchema = new mongoose.Schema(
     sections: { type: Map, of: String, default: {} },
     /** Procene: stepen podrške I–IV (čl. 15); 0 = nije određen */
     supportLevel: { type: Number, min: 0, max: 4, default: 0 },
-    /** Skala podrške (obrazac 11): ocena stanja na prijemu i očekivanog ishoda po stavci, 1–4 */
+    /** Skala podrške (obrazac 11): ocena trenutnog stanja i očekivanog ishoda po stavci, 1–4 (4 = samostalno) */
     scale: { type: Map, of: new mongoose.Schema({ now: { type: Number, default: null }, expected: { type: Number, default: null } }, { _id: false }), default: {} },
+    /** 1 = stare ocene (1 = samostalno), 2 = kao u metodologiji (4 = samostalno); stare se pri čitanju preokreću */
+    scaleVersion: { type: Number, default: 1 },
     /** Ko je učestvovao (korisnik, porodica, staratelj, voditelj slučaja, zaposleni...) */
     participants: { type: String, trim: true, default: "", maxlength: 1000 },
     /** Individualni plan: ciljevi, ishodi, aktivnosti, odgovorni, rok */
@@ -72,7 +75,19 @@ const socialDocumentSchema = new mongoose.Schema(
     finalizedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     finalizedAt: { type: Date, default: null },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+    toJSON: {
+      // Dokumenti sa starim ocenama se šalju u novoj skali (pri sledećem čuvanju postaju verzija 2)
+      transform: (_doc, ret: Record<string, unknown>) => {
+        if (Number(ret.scaleVersion ?? 1) < SCALE_VERSION) {
+          ret.scale = currentScale(ret.scale as ScaleScores, Number(ret.scaleVersion ?? 1));
+          ret.scaleVersion = SCALE_VERSION;
+        }
+        return ret;
+      },
+    },
+  }
 );
 
 socialDocumentSchema.index({ patient: 1, date: -1 });

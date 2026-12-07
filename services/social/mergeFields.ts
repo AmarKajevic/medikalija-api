@@ -10,7 +10,7 @@ import GlobalSetting, { DEFAULT_FACILITY } from "../../models/GlobalSetting.js";
 import { calendarDayInZone, normalizeStoredDay } from "../../utils/dateUtils.js";
 import { genderWords, scaleFields } from "./formFields.js";
 import { addressLocative, declinePerson, declinePlace } from "./declension.js";
-import type { ScaleScores } from "./supportScale.js";
+import { currentScale, type ScaleScores } from "./supportScale.js";
 
 export interface MergeFieldDef {
   key: string;
@@ -307,7 +307,7 @@ export async function buildMergeData(patientId: string, author?: { name: string;
   const docSections = (doc: { sections?: unknown } | null | undefined) => (doc?.sections ?? {}) as Record<string, string>;
   const sectionFields = (prefix: string, doc: { sections?: unknown } | null | undefined) =>
     Object.fromEntries(Object.entries(docSections(doc)).map(([k, v]) => [`${prefix}_${k}`, v ?? ""]));
-  const scaleScores = (scaleDoc?.scale ?? {}) as unknown as ScaleScores;
+  const scaleScores = currentScale(scaleDoc?.scale as unknown as ScaleScores, scaleDoc?.scaleVersion);
   const roman = (n: number) => ["", "I", "II", "III", "IV"][n] ?? "";
   const spouse = p.spouse;
   const trustee = p.trustee;
