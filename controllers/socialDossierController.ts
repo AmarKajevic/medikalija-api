@@ -5,7 +5,8 @@ import mongoose from "mongoose";
 import Patient from "../models/Patient.js";
 import User from "../models/User.js";
 import AuditLog from "../models/AuditLog.js";
-import SocialProfile, { APPLICANT_KINDS, DISCHARGE_REASONS, OBLIGOR_SOURCES, LEGAL_CAPACITY, MARITAL_STATUS, PAYERS, PENSION_TYPES, PLACEMENT_BASIS, ROOM_TYPES, SEX, USER_CATEGORIES } from "../models/SocialProfile.js";
+import GlobalSetting from "../models/GlobalSetting.js";
+import SocialProfile, { APPLICANT_KINDS, DISCHARGE_REASONS, OBLIGOR_SOURCES, LEGAL_CAPACITY, MARITAL_STATUS, PAYER_OPTIONS, PENSION_TYPES, PLACEMENT_BASIS, ROOM_TYPES, SEX, USER_CATEGORIES } from "../models/SocialProfile.js";
 import SocialDocument, { DOC_SECTIONS, DOC_TYPES, LEGACY_SECTIONS, type DocType } from "../models/SocialDocument.js";
 import { SCALE_ITEMS, SCALE_MAX, SCALE_MIN, scaleSummary } from "../services/social/supportScale.js";
 import { isManagerRole } from "../middleware/requireRole.js";
@@ -157,7 +158,13 @@ const PROFILE_FIELDS: Record<string, Parser> = {
   accommodation: text(120),
   pensionType: (v) => oneOf(v ?? "", PENSION_TYPES, "Vrsta penzije"),
   incomeNote: text(300),
-  payer: (v) => oneOf(v ?? "", PAYERS, "Ko plaća smeštaj"),
+  incomeAmount: text(60),
+  // Stari ključ ili tekst izbora (ugrađen ili dodat od strane doma)
+  payer: (v) => {
+    if (v === undefined || v === null || v === "") return "";
+    if (typeof v !== "string" || v.trim().length > 120) throw httpError(400, "Ko plaća smeštaj: najviše 120 znakova.");
+    return v.trim().replace(/\s+/g, " ");
+  },
   legalCapacity: (v) => oneOf(v ?? "", LEGAL_CAPACITY, "Poslovna sposobnost"),
   guardian: (v) => {
     const g = obj(v);
@@ -579,5 +586,34 @@ export const listDeadlines = async (_req: Request, res: Response) => {
     res.json({ success: true, deadlines });
   } catch (err) {
     fail(res, err);
+  }
+};
+
+// ---------- "Ko plaća smeštaj": ugrađeni izbori + izbori koje je dom dodao ----------
+
+// GET /api/social/payer-options
+export const listPayerOptions = async (_req: Request, res: Response) => {
+  try {
+    const settings = await GlobalSetting.findOne().select("payerOptions").lean<{ payerOptions?: string[] }>();
+    res.json({ success: true, builtIn: PAYER_OPTIONS, custom: settings?.payerOptions ?? [] });
+  } catch (err) {
+    res.status(500).json({ success: false, message: errorMessage(err) });
+  }
+};
+
+// POST /api/social/payer-options { label } — nova opcija se čuva u listu doma (bez duplikata)
+export const addPayerOption = async (req: Request, res: Response) => {
+  try {
+    const label = typeof req.body?.label === "string" ? req.body.label.trim().replace(/\s+/g, " ") : "";
+    if (!label) throw httpError(400, "Upišite opciju.");
+    if (label.length > 120) throw httpError(400, "Opcija je predugačka (najviše 120 znakova).");
+    const settings = await GlobalSetting.findOne().select("payerOptions").lean<{ payerOptions?: string[] }>();
+    const key = (s: string) => s.toLocaleLowerCase("sr");
+    const exists = [...PAYER_OPTIONS, ...(settings?.payerOptions ?? [])].some((o) => key(o) === key(label));
+    if (!exists) await GlobalSetting.findOneAndUpdate({}, { $push: { payerOptions: label } }, { upsert: true, setDefaultsOnInsert: true });
+    const after = await GlobalSetting.findOne().select("payerOptions").lean<{ payerOptions?: string[] }>();
+    res.status(exists ? 200 : 201).json({ success: true, label, builtIn: PAYER_OPTIONS, custom: after?.payerOptions ?? [] });
+  } catch (err) {
+    res.status(statusOf(err)).json({ success: false, message: errorMessage(err) });
   }
 };

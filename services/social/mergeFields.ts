@@ -89,10 +89,10 @@ export const MERGE_FIELDS: MergeFieldDef[] = [
   F("Smeštaj", "broj_resenja_csr", "Broj rešenja CSR-a"),
   F("Smeštaj", "datum_resenja_csr", "Datum rešenja CSR-a"),
   F("Smeštaj", "penzija", "Vrsta penzije"),
-  F("Smeštaj", "prihodi", "Prihodi (penzija i napomena)"),
+  F("Smeštaj", "prihodi", "Redovna lična primanja (iznos)"),
   F("Smeštaj", "placa_smestaj", "Ko plaća smeštaj"),
   F("Smeštaj", "stepen_podrske", "Stepen podrške"),
-  F("Smeštaj", "zaduzeni_zaposleni", "Zaduženi zaposleni"),
+  F("Smeštaj", "zaduzeni_zaposleni", "Zaduženi zaposleni iz delokruga svog rada"),
   F("Pravni status", "poslovna_sposobnost", "Poslovna sposobnost"),
   F("Pravni status", "staratelj", "Staratelj (ime i prezime)"),
   F("Pravni status", "staratelj_srodstvo", "Odnos staratelja sa korisnikom"),
@@ -155,7 +155,7 @@ const LABELS: Record<string, Record<string, string>> = {
   marital: { single: "neoženjen / neudata", married: "u braku", partnership: "vanbračna zajednica", divorced: "razveden / razvedena", widowed: "udovac / udovica" },
   legal: { full: "poslovno sposoban", partial: "delimično lišen poslovne sposobnosti", none: "potpuno lišen poslovne sposobnosti" },
   placement: { contract: "ugovor", csr: "rešenje centra za socijalni rad" },
-  payer: { resident: "korisnik", family: "porodica", csr: "CSR / opština", mixed: "više platilaca", other: "drugo" },
+  payer: { resident: "svojom penzijom", family: "porodica", csr: "CSR / opština", mixed: "više platilaca", other: "drugo" },
   pension: { old_age: "starosna", family: "porodična", disability: "invalidska", foreign: "inostrana", none: "bez penzije", other: "drugo" },
   level: { "1": "I stepen", "2": "II stepen", "3": "III stepen", "4": "IV stepen" },
 };
@@ -264,8 +264,10 @@ export async function buildMergeData(patientId: string, author?: { name: string;
     broj_resenja_csr: p.csrDecisionNumber ?? "",
     datum_resenja_csr: fmtDay(p.csrDecisionDate),
     penzija: LABELS.pension![p.pensionType ?? ""] ?? "",
-    prihodi: join(p.pensionType && p.pensionType !== "none" ? `${LABELS.pension![p.pensionType]} penzija` : LABELS.pension![p.pensionType ?? ""], p.incomeNote),
-    placa_smestaj: LABELS.payer![p.payer ?? ""] ?? "",
+    // Redovna lična primanja: samo iznos koji je upisao socijalni radnik
+    prihodi: p.incomeAmount ?? "",
+    // Stari ključ (npr. "family") ili tekst izbora ("svojom penzijom + porodica")
+    placa_smestaj: LABELS.payer![p.payer ?? ""] ?? (p.payer ?? ""),
     stepen_podrske: LABELS.level![String(p.supportLevel ?? 0)] ?? "",
     zaduzeni_zaposleni: p.assignedStaff ? `${p.assignedStaff.name} ${p.assignedStaff.lastName}` : "",
     poslovna_sposobnost: LABELS.legal![p.legalCapacity ?? ""] ?? "",
@@ -378,7 +380,7 @@ export async function buildMergeData(patientId: string, author?: { name: string;
     obveznik_email: obligor?.email ?? "",
     obveznik_telefon: obligor?.phone ?? "",
     obveznik_viber: obligor?.viber ?? "",
-    placa_smestaj_tekst: p.payerNote || (LABELS.payer![p.payer ?? ""] ?? ""),
+    placa_smestaj_tekst: p.payerNote || (LABELS.payer![p.payer ?? ""] ?? (p.payer ?? "")),
     poslovna_sposobnost_tekst: join(LABELS.legal![p.legalCapacity ?? ""], g?.authority, g?.decisionNumber ? `br. ${g.decisionNumber}` : "", fmtDay(g?.decisionDate)),
     // Obrazac 4, III.6: "Prezime, ime i adresa staraoca"
     staratelj_tekst: join(g?.name, g?.address, g?.phone),
