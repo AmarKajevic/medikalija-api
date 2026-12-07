@@ -54,9 +54,17 @@ export function scaleFields(scores: ScaleScores, levelLabel: (n: number) => stri
     out[`sk_zbir_${g.key}_ts`] = g.now ? String(g.now) : "";
     out[`sk_zbir_${g.key}_oi`] = g.expected ? String(g.expected) : "";
   }
+  for (const g of summary.groups) {
+    out[`sk_stepen_${g.key}_ts`] = levelLabel(g.levelNow);
+    out[`sk_stepen_${g.key}_oi`] = levelLabel(g.levelExpected);
+  }
   out.sk_ukupno_ts = summary.totalNow ? String(summary.totalNow) : "";
   out.sk_ukupno_oi = summary.totalExpected ? String(summary.totalExpected) : "";
+  out.sk_rplus = summary.plus ? String(summary.plus) : "";
+  out.sk_rminus = summary.minus ? String(summary.minus) : "";
+  // Dominantni stepen = najniži stepen među oblastima
   out.sk_stepen = levelLabel(summary.level);
+  out.sk_stepen_oi = levelLabel(summary.levelExpected);
   return out;
 }
 

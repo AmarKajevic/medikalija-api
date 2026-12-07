@@ -8,7 +8,7 @@ import AuditLog from "../models/AuditLog.js";
 import GlobalSetting from "../models/GlobalSetting.js";
 import SocialProfile, { APPLICANT_KINDS, DISCHARGE_REASONS, OBLIGOR_SOURCES, LEGAL_CAPACITY, MARITAL_STATUS, PAYER_OPTIONS, PENSION_TYPES, PLACEMENT_BASIS, ROOM_TYPES, SEX, USER_CATEGORIES } from "../models/SocialProfile.js";
 import SocialDocument, { DOC_SECTIONS, DOC_TYPES, LEGACY_SECTIONS, type DocType } from "../models/SocialDocument.js";
-import { SCALE_ITEMS, SCALE_MAX, SCALE_MIN, scaleSummary } from "../services/social/supportScale.js";
+import { SCALE_ITEMS, SCALE_MAX, SCALE_MIN, SCALE_VERSION, currentScale, scaleSummary } from "../services/social/supportScale.js";
 import { isManagerRole } from "../middleware/requireRole.js";
 import { addDays, normalizeStoredDay, parseCalendarDay } from "../utils/dateUtils.js";
 import { errorMessage, httpError, statusOf } from "../utils/errors.js";
@@ -442,6 +442,7 @@ function parseDocument(type: DocType, b: Record<string, unknown>) {
     // Skala: stepen se računa iz ocena (ne šalje se); raniji oblik procene: kako je unet
     supportLevel: type === "support_scale" ? scaleSummary(scale).level : type === "assessment" || type === "reassessment" ? level : 0,
     scale,
+    scaleVersion: SCALE_VERSION,
     participants: str(b.participants, 1000),
     goals: isPlan ? goals : [],
     nextReview,
@@ -498,13 +499,33 @@ export const updateDocument = async (req: Request, res: Response) => {
   }
 };
 
+// POST /api/social/documents/:id/reopen — "Izmena podataka": zaključen dokument se vraća u nacrt
+// (greške se ispravljaju, pa se dokument ponovo zaključuje). Ko i kada je otvorio — u zapisniku.
+export const reopenDocument = async (req: Request, res: Response) => {
+  try {
+    const doc = await SocialDocument.findById(param(req, "id")).catch(() => null);
+    if (!doc) throw httpError(404, "Dokument nije pronađen.");
+    if (doc.status !== "final") throw httpError(409, "Dokument već nije zaključen — izmene su moguće.");
+    if (!isManagerRole(req.user.role) && String(doc.author) !== String(req.user._id)) throw httpError(403, "Zaključen dokument može da otvori za izmene autor ili uprava.");
+    doc.set({ status: "draft", finalizedBy: null, finalizedAt: null });
+    await doc.save();
+    await audit(req, "document.reopen", doc.patient, [doc.type]);
+    res.json({ success: true, document: await populateDoc(SocialDocument.findById(doc._id)) });
+  } catch (err) {
+    fail(res, err);
+  }
+};
+
 // POST /api/social/documents/:id/finalize — zaključuje; procena prenosi stepen podrške u profil
 export const finalizeDocument = async (req: Request, res: Response) => {
   try {
     const doc = await editableDoc(req);
     const sections = doc.sections as unknown as Map<string, string>;
     if (doc.type === "plan" && doc.goals.length === 0 && !sections.get("goals")?.trim()) throw httpError(400, "Individualni plan mora imati ciljeve.");
-    if (doc.type === "support_scale" && doc.supportLevel === 0) throw httpError(400, "Unesite ocene stanja na prijemu da bi se odredio stepen podrške.");
+    if (doc.type === "support_scale" && doc.supportLevel === 0) {
+      const s = scaleSummary(currentScale(doc.scale as unknown as Map<string, unknown>, doc.scaleVersion));
+      throw httpError(400, `Ocenite trenutno stanje za sve stavke (ocenjeno ${s.rated} od ${s.of}) da bi se odredio stepen podrške.`);
+    }
     if (doc.type === "plan" && !doc.nextReview) throw httpError(400, "Unesite rok za ponovni pregled plana.");
     doc.set({ status: "final", finalizedBy: req.user._id, finalizedAt: new Date() });
     await doc.save();

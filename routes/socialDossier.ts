@@ -6,6 +6,7 @@ import {
   createResident,
   deleteDocument,
   finalizeDocument,
+  reopenDocument,
   getHistory,
   getMergeData,
   getMergeFields,
@@ -37,6 +38,7 @@ router.get("/documents", listDocuments);
 router.post("/documents", writers, createDocument);
 router.put("/documents/:id", writers, updateDocument);
 router.post("/documents/:id/finalize", writers, finalizeDocument);
+router.post("/documents/:id/reopen", writers, reopenDocument);
 router.delete("/documents/:id", writers, deleteDocument);
 
 router.get("/deadlines", listDeadlines);
