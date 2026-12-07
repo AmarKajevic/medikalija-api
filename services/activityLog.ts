@@ -80,6 +80,7 @@ const RULES: Rule[] = [
   // ---------- socijalni dosije i karton ----------
   r("PATCH", "/social/profile/:id", "Izmenjen karton korisnika", "dossier", "patient"),
   r("POST", "/social/documents", "Napisan dokument dosijea", "dossier"),
+  r("POST", "/social/payer-options", "Dodata opcija „Ko plaća smeštaj”", "dossier"),
   r("PUT", "/social/documents/:id", "Izmenjen dokument dosijea", "dossier", "document"),
   r("POST", "/social/documents/:id/finalize", "Zaključen dokument dosijea", "dossier", "document"),
   r("DELETE", "/social/documents/:id", "Obrisan nacrt dokumenta", "dossier"),

@@ -13,6 +13,8 @@ import {
   listDeadlines,
   listDocuments,
   listStaff,
+  listPayerOptions,
+  addPayerOption,
   saveProfile,
   updateDocument,
 } from "../controllers/socialDossierController.js";
@@ -39,6 +41,8 @@ router.delete("/documents/:id", writers, deleteDocument);
 
 router.get("/deadlines", listDeadlines);
 router.get("/staff", listStaff);
+router.get("/payer-options", listPayerOptions);
+router.post("/payer-options", writers, addPayerOption);
 
 router.get("/merge-fields", getMergeFields);
 router.get("/merge-data/:patientId", getMergeData);

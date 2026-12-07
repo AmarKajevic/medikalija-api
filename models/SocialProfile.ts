@@ -8,7 +8,24 @@ export const SEX = ["", "M", "Ž"] as const;
 export const MARITAL_STATUS = ["", "single", "married", "partnership", "divorced", "widowed"] as const;
 export const LEGAL_CAPACITY = ["", "full", "partial", "none"] as const;
 export const PLACEMENT_BASIS = ["", "contract", "csr"] as const;
+/** Stari izbori (ključevi); novi zapisi čuvaju sam tekst izbora, npr. "svojom penzijom + porodica" */
 export const PAYERS = ["", "resident", "family", "csr", "mixed", "other"] as const;
+/** Ponuđeni izbori za "Ko plaća smeštaj"; dom dodaje svoje (GlobalSetting.payerOptions) */
+export const PAYER_OPTIONS = [
+  "svojom penzijom",
+  "porodica",
+  "srodnik",
+  "staratelj",
+  "CSR / opština",
+  "svojom penzijom + porodica",
+  "svojom penzijom + srodnik",
+  "svojom penzijom + staratelj",
+  "svojom penzijom + CSR / opština",
+  "svojom penzijom + porodica + CSR / opština",
+  "porodica + CSR / opština",
+  "srodnik + CSR / opština",
+  "staratelj + CSR / opština",
+] as const;
 export const PENSION_TYPES = ["", "old_age", "family", "disability", "foreign", "none", "other"] as const;
 /** Ko podnosi zahtev i potpisuje izjave/ugovor: sam korisnik ili srodnik / staratelj / drugo lice */
 export const APPLICANT_KINDS = ["", "self", "relative", "guardian", "other"] as const;
@@ -78,7 +95,9 @@ const socialProfileSchema = new mongoose.Schema(
     // Prihodi i plaćanje smeštaja
     pensionType: { type: String, enum: PENSION_TYPES, default: "" },
     incomeNote: str(300),
-    payer: { type: String, enum: PAYERS, default: "" },
+    /** Redovna lična primanja: iznos kako ga upiše socijalni radnik (npr. "38.500 dinara") */
+    incomeAmount: str(60),
+    payer: { type: String, trim: true, maxlength: 120, default: "" },
     /** Kako tačno piše u zahtevu: "Trošak smeštaja plaća svojom penzijom + sin" */
     payerNote: str(200),
     socialStatus: str(160),

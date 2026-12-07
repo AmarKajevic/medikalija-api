@@ -30,6 +30,8 @@ const globalSettingSchema = new mongoose.Schema(
     lowerExchangeRate: { type: Number, default: 0 },
     middleExchangeRate: { type: Number, default: 0 },
     facility: { type: facilitySchema, default: () => ({}) },
+    /** "Ko plaća smeštaj": izbori koje je dom dodao (pored ugrađenih) */
+    payerOptions: { type: [String], default: [] },
     /** Šablon PDF specifikacije (services/specTemplate.ts); null = podrazumevani */
     specTemplate: { type: mongoose.Schema.Types.Mixed, default: null },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },

@@ -60,6 +60,34 @@ describe("JMBG", () => {
   });
 });
 
+describe("ko plaća smeštaj", () => {
+  test("kombinacije iz liste, nova opcija se čuva u listu doma; tekst ide u obrasce", async () => {
+    const list = (await as(social).get("/api/social/payer-options")).body;
+    assert.ok(list.builtIn.includes("svojom penzijom + porodica"));
+    assert.ok(list.builtIn.includes("svojom penzijom + srodnik"));
+    assert.deepEqual(list.custom, []);
+
+    const added = await as(social).post("/api/social/payer-options", { label: "  svojom penzijom +  unuka " });
+    assert.equal(added.status, 201, added.body.message);
+    assert.deepEqual(added.body.custom, ["svojom penzijom + unuka"]);
+    assert.equal((await as(social).post("/api/social/payer-options", { label: "SVOJOM PENZIJOM + UNUKA" })).status, 200, "bez duplikata");
+    assert.deepEqual((await as(admin).get("/api/social/payer-options")).body.custom, ["svojom penzijom + unuka"]);
+    assert.equal((await as(nurse).post("/api/social/payer-options", { label: "x" })).status, 403);
+
+    const saved = await as(social).patch(profileUrl(), { profile: { payer: "svojom penzijom + unuka" } });
+    assert.equal(saved.status, 200, saved.body.message);
+    assert.equal(saved.body.profile.payer, "svojom penzijom + unuka");
+    const merge = await as(social).get(`/api/social/merge-data/${patient._id}`);
+    assert.equal(merge.body.fields.placa_smestaj, "svojom penzijom + unuka");
+    // Redovna lična primanja: u obrazac ide samo upisan iznos (bez vrste penzije i napomene)
+    await as(social).patch(profileUrl(), { profile: { incomeAmount: " 38.500 dinara ", pensionType: "old_age", incomeNote: "tuđa nega" } });
+    assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.prihodi, "38.500 dinara");
+    // Stari ključ i dalje radi
+    await as(social).patch(profileUrl(), { profile: { payer: "family" } });
+    assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.placa_smestaj, "porodica");
+  });
+});
+
 describe("socijalni profil", () => {
   test("čuva se samo poslato: delimičan unos ne briše ranije unete podatke", async () => {
     const first = await as(social).patch(profileUrl(), { profile: { parentName: "Milan", placementBasis: "csr", csrName: "CSR Beograd" } });
