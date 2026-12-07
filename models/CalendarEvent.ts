@@ -42,6 +42,8 @@ const CalendarEventSchema = new mongoose.Schema(
     end: { type: Date, required: true },
     calendar: { type: String, required: true },
     patient: { type: mongoose.Schema.Types.ObjectId, ref: "Patient", default: null },
+    /** Osoba koja još nije korisnik doma (npr. dolazi na prvi pregled): ime i prezime */
+    guestName: { type: String, trim: true, default: "", maxlength: 120 },
     recurrence: { type: recurrenceSchema, default: null },
     exdates: [{ type: Date }],
     recurringEventId: { type: mongoose.Schema.Types.ObjectId, ref: "CalendarEvent", default: null },

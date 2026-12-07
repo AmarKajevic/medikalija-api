@@ -2,10 +2,8 @@
 // ručno označavanje uplate prenosom i obaveštenje upravi.
 import mongoose from "mongoose";
 import SpecPayment from "../../models/SpecPayment.js";
-import User from "../../models/User.js";
 import Patient from "../../models/Patient.js";
-import { MANAGER_ROLES } from "../../middleware/requireRole.js";
-import { createNotification } from "../notificationService.js";
+import { notifyManagers as notify } from "../notificationService.js";
 import type { PaymentEvent } from "./provider.js";
 
 export type PaymentStatus = "unpaid" | "pending" | "paid";
@@ -30,11 +28,7 @@ export async function paymentSummary(specId: unknown): Promise<PaymentSummary> {
   return { status: pending ? "pending" : "unpaid", paidAt: null, method: null, amountRSD: null };
 }
 
-/** Obaveštenje svima iz uprave (aktivni nalozi) */
-async function notifyManagers(message: string) {
-  const users = await User.find({ role: { $in: [...MANAGER_ROLES] }, status: { $ne: "suspended" }, loginAllowed: { $ne: false } }).select("_id").lean();
-  await Promise.all(users.map((u) => createNotification(u._id, "specification", message)));
-}
+const notifyManagers = (message: string) => notify("specification", message);
 
 async function patientName(id: unknown) {
   const p = await Patient.findById(id).select("name lastName").lean<{ name?: string; lastName?: string }>();

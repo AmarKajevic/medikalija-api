@@ -101,6 +101,13 @@ const RULES: Rule[] = [
   r("POST", "/specification/:id/share", null), // pravi se pri svakom PDF-u sa QR kodom
   r("DELETE", "/specification/:id/shares", "Poništeni linkovi za pregled specifikacije", "billing", "spec"),
   r("POST", "/specification/:id/payment", "Izmenjen status uplate specifikacije", "billing", "spec"),
+  r("POST", "/supplies/options", "Dodata opcija (perionica / higijenski paket)", "catalog"),
+  r("PUT", "/supplies/options/:id", "Izmenjena opcija (perionica / higijenski paket)", "catalog"),
+  r("DELETE", "/supplies/options/:id", "Obrisana opcija (perionica / higijenski paket)", "catalog"),
+  r("POST", "/supplies/entries", "Unos: perionica veša / higijenski paket", "billing"),
+  r("DELETE", "/supplies/entries/:id", "Obrisan unos (perionica / higijenski paket)", "billing"),
+  r("POST", "/supplies/entries/:id/accept", "Odobren unos (perionica / higijenski paket)", "billing"),
+  r("POST", "/supplies/entries/:id/reject", "Odbijen unos (perionica / higijenski paket)", "billing"),
   r("POST", "/specification/:id/email", "Specifikacija poslata mejlom", "billing", "spec"),
   r("POST", "/specification/:id/billing", "Sačuvan obračun (dug, smeštaj, kurs)", "billing", "spec"),
   r("PATCH", "/specification/:id/note", "Izmenjena napomena specifikacije", "billing", "spec"),
