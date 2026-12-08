@@ -8,7 +8,7 @@ import { normalizeTemplate, TemplateError } from "../services/specTemplate.js";
 const LOGO_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
 export const MAX_LOGO_LENGTH = 700_000;
 
-const MAX_LENGTH: Partial<Record<FacilityField, number>> = { name: 80, subtitle: 120 };
+const MAX_LENGTH: Partial<Record<FacilityField, number>> = { name: 80, subtitle: 120, activityCode: 20 };
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type Facility = Record<FacilityField, string>;

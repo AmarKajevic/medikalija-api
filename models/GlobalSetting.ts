@@ -10,6 +10,7 @@ export const DEFAULT_FACILITY = {
   city: "",
   taxId: "",
   registrationNumber: "",
+  activityCode: "",
   phone: "",
   email: "",
   website: "",
