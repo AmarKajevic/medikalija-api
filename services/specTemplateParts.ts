@@ -60,6 +60,7 @@ export const PART_CATALOG: Record<string, { defs: PartDef[]; custom?: PartGroup;
       { key: "city", group: "line", label: "Mesto", text: "{mesto}", size: "small", color: "muted", inline: true },
       { key: "pib", group: "line", label: "PIB", text: "PIB {pib}", size: "small", color: "muted", inline: true },
       { key: "mb", group: "line", label: "Matični broj", text: "MB {mb}", size: "small", color: "muted", inline: true },
+      { key: "activity", group: "line", label: "Šifra delatnosti", text: "Šifra delatnosti {sifra}", size: "small", color: "muted", inline: true },
       { key: "phone", group: "line", label: "Telefon", text: "Tel. {telefon}", size: "small", color: "muted", inline: true },
       { key: "email", group: "line", label: "E-mail", text: "{email}", size: "small", color: "muted", inline: true },
       { key: "web", group: "line", label: "Sajt", text: "{web}", size: "small", color: "muted", inline: true },
