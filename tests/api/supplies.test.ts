@@ -170,20 +170,19 @@ describe("mesečne usluge (svakog meseca dok se ne obustavi)", () => {
     assert.equal((await itemsOf(first._id, "hygiene")).length, 0);
   });
 
-  test("dodatna fizikalna terapija: socijalni radnik pravi opcije i unosi, uprava odobrava; vidi se na kartonu", async () => {
+  test("dodatna fizikalna terapija: samo se beleži (koliko je dodeljeno), ne ide u specifikaciju ni na odobrenje", async () => {
     const opt = await option("physio", "Dve nedeljno", 6000);
-    const res = await as(social).post("/api/supplies/entries", { kind: "physio", patientId, optionId: opt, provider: "home", recurring: true });
-    assert.equal(res.body.entry.status, "pending");
-    assert.equal((await specItems()).length, 0);
-    const ok = await as(admin).post(`/api/supplies/entries/${res.body.entry._id}/accept`);
-    assert.equal(ok.status, 200, ok.body.message);
-    const item = (await specItems()).find((i) => i.category === "physio");
-    assert.equal(item?.name, "Dodatna fizikalna terapija — Dve nedeljno");
-    assert.equal(item?.price, 6000);
+    const res = await as(social).post("/api/supplies/entries", { kind: "physio", patientId, optionId: opt, recurring: true });
+    assert.equal(res.status, 201, res.body.message);
+    assert.equal(res.body.entry.status, "logged");
+    assert.equal(res.body.entry.recurring, false);
+    assert.equal(res.body.entry.unitPriceRSD, 0, "opcija nema cenu");
+    await as(admin).get(`/api/specification/${patientId}`);
+    assert.equal((await specItems()).length, 0, "nije u specifikaciji");
+    assert.equal(await Notification.countDocuments({ userId: admin._id }), 0, "ne traži odobrenje");
 
     const facts = (await as(admin).get(`/api/supplies/patient/${patientId}/facts`)).body;
     assert.equal(facts.physio.length, 1);
-    assert.equal(facts.physio[0].recurring, true);
-    assert.equal(facts.physio[0].endDate, null);
+    assert.equal(facts.physio[0].name, "Dve nedeljno");
   });
 });
