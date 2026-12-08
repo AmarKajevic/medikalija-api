@@ -50,7 +50,9 @@ export const listOptions = async (req: Request, res: Response) => {
 export const createOption = async (req: Request, res: Response) => {
   try {
     const kind = parseKind(req.body?.kind);
-    const option = await SupplyOption.create({ kind, ...readOption(req.body ?? {}, false), createdBy: req.user._id });
+    // Dodatna fizikalna se ne naplaćuje: opcija nema cenu
+    const body = kind === "physio" ? { ...(req.body ?? {}), priceRSD: 0 } : (req.body ?? {});
+    const option = await SupplyOption.create({ kind, ...readOption(body, false), createdBy: req.user._id });
     res.status(201).json({ success: true, option });
   } catch (err) {
     fail(res, err);
@@ -90,6 +92,8 @@ export const listEntries = async (req: Request, res: Response) => {
       filter.patient = req.query.patientId;
     }
     if (typeof req.query.status === "string" && req.query.status) filter.status = { $in: req.query.status.split(",") };
+    // Mesečne usluge koje traju (za obustavu)
+    if (req.query.running === "1") Object.assign(filter, { recurring: true, status: "accepted", endDate: null });
     const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 500);
     const entries = await SupplyEntry.find(filter)
       .sort({ date: -1, createdAt: -1 })

@@ -29,7 +29,7 @@ export const parseKind = (v: unknown): SupplyKind => {
 };
 
 /** Naziv stavke u specifikaciji, npr. "Perionica veša — Pranje i peglanje" */
-const ITEM_PREFIX: Record<SupplyKind, string> = { laundry: "Perionica veša", hygiene: "Higijenski paket", physio: "Dodatna fizikalna terapija" };
+const ITEM_PREFIX: Record<SupplyKind, string> = { laundry: "Perionica veša", hygiene: "Higijenski paket", physio: "Dodatna fizikalna terapija" /* ne naplaćuje se */ };
 const specItemName = (kind: SupplyKind, name: string) => `${ITEM_PREFIX[kind]} — ${name}`;
 
 export interface NewSupplyEntry {
@@ -56,9 +56,11 @@ export async function createSupplyEntry(input: NewSupplyEntry, user: Actor) {
   if (!option) throw httpError(404, "Opcija nije pronađena.");
   const amount = input.amount === undefined || input.amount === "" ? 1 : round2(input.amount);
   if (!(amount > 0) || amount > 1000) throw httpError(400, "Količina mora biti veća od nule.");
-  if (typeof input.provider !== "string" || !(SUPPLY_PROVIDERS as readonly string[]).includes(input.provider)) throw httpError(400, "Izaberite od koga je.");
-  const provider = input.provider as SupplyProvider;
-  const recurring = provider === "home" && input.recurring === true;
+  if (kind !== "physio" && (typeof input.provider !== "string" || !(SUPPLY_PROVIDERS as readonly string[]).includes(input.provider))) throw httpError(400, "Izaberite od koga je.");
+  // Dodatna fizikalna terapija: samo evidencija (koliko je dodeljeno), ne naplaćuje se
+  const recordOnly = kind === "physio";
+  const provider = (recordOnly ? "home" : input.provider) as SupplyProvider;
+  const recurring = !recordOnly && provider === "home" && input.recurring === true;
   // Mesečna usluga: datum je kalendarski dan početka (poredi se sa periodima)
   const date = recurring ? (input.date ? parseCalendarDay(input.date) : today()) : input.date ? new Date(String(input.date)) : new Date();
   if (!date || Number.isNaN(date.getTime())) throw httpError(400, "Neispravan datum.");
@@ -76,10 +78,11 @@ export async function createSupplyEntry(input: NewSupplyEntry, user: Actor) {
     date,
     note: text(input.note, 500),
     createdBy: user._id,
-    status: provider === "home" ? "pending" : "logged",
+    status: provider === "home" && !recordOnly ? "pending" : "logged",
     recurring,
   });
 
+  if (recordOnly) return { entry, message: "Zabeleženo." };
   if (provider !== "home") return { entry, message: "Zabeleženo (ne naplaćuje se)." };
   // Uprava: odmah u specifikaciju; socijalni radnik: čeka odobrenje
   if (isManagerRole(user.role)) {
