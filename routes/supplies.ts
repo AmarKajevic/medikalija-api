@@ -1,7 +1,7 @@
 import express from "express";
 import authMiddleware from "../middleware/authMiddleware.js";
 import { requireManager, requireRole, requireStaff } from "../middleware/requireRole.js";
-import { acceptEntry, createEntry, createOption, deleteOption, listEntries, listOptions, patientFacts, rejectEntry, removeEntry, updateOption } from "../controllers/suppliesController.js";
+import { acceptEntry, createEntry, createOption, deleteOption, listEntries, listOptions, patientFacts, rejectEntry, removeEntry, stopEntry, updateOption } from "../controllers/suppliesController.js";
 
 // Usluge perionice veša i higijenski paketi: vode admin, glavna sestra i socijalni radnik;
 // naplatu (od doma) koju unese socijalni radnik odobrava uprava.
@@ -19,6 +19,7 @@ router.post("/entries", writers, createEntry);
 router.delete("/entries/:id", writers, removeEntry);
 router.post("/entries/:id/accept", requireManager, acceptEntry);
 router.post("/entries/:id/reject", requireManager, rejectEntry);
+router.post("/entries/:id/stop", requireManager, stopEntry);
 
 router.get("/patient/:id/facts", requireStaff, patientFacts);
 

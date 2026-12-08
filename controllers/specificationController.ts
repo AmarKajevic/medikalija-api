@@ -23,13 +23,18 @@ import { nextPeriodAfter, normalizeStoredDay, parseCalendarDay } from "../utils/
 import { MANAGER_ROLES, addExtraCharge, removeSpecItem, setSpecItemAmount } from "../services/specificationCharges.js";
 import type { Request, Response } from "express";
 import { errorMessage, statusOf } from "../utils/errors.js";
+import { syncRecurringForSpec } from "../services/supplies.js";
+
+// Mesečne usluge (perionica, higijenski paket, dodatna fizikalna) se upisuju u period kad se on
+// otvori — tako i periodi napravljeni posle odobrenja usluge dobiju naplatu (vidi services/supplies.ts).
+const withRecurring = syncRecurringForSpec;
 import { param } from "../utils/http.js";
 
 const getSpecification = async (req: Request, res: Response) => {
   try {
     const patientId = param(req, "patientId");
 
-    const spec = await getActiveSpecification(patientId);
+    const spec = await withRecurring(await getActiveSpecification(patientId));
 
     if (!spec) {
       // pacijent je otpušten – NEMA aktivnih specifikacija
@@ -49,7 +54,7 @@ const getSpecification = async (req: Request, res: Response) => {
 // Period specifikacije: period pre aktivnog (poslednji istekao); null ako ga nema
 const getBillingPeriod = async (req: Request, res: Response) => {
   try {
-    const specification = await getBillingPeriodSpecification(param(req, "patientId"));
+    const specification = await withRecurring(await getBillingPeriodSpecification(param(req, "patientId")));
     return res.json({ success: true, specification });
   } catch (err) {
     return res.status(statusOf(err)).json({ success: false, message: errorMessage(err) });
@@ -97,7 +102,7 @@ const openNonStandard = async (req: Request, res: Response) => {
 // Ručna izmena datuma perioda; periodi koji slede se pomeraju
 const changeDates = async (req: Request, res: Response) => {
   try {
-    const specification = await changeSpecificationDates(param(req, "patientId"), param(req, "specId"), req.body?.startDate, req.body?.endDate);
+    const specification = await withRecurring(await changeSpecificationDates(param(req, "patientId"), param(req, "specId"), req.body?.startDate, req.body?.endDate));
     return res.json({ success: true, specification });
   } catch (err) {
     return res.status(statusOf(err)).json({ success: false, message: errorMessage(err) });
@@ -107,7 +112,7 @@ const changeDates = async (req: Request, res: Response) => {
 // Otvara raniji period za rad, bez menjanja aktivnog
 const openPeriod = async (req: Request, res: Response) => {
   try {
-    const specification = await openPastPeriod(param(req, "patientId"), req.body?.startDate, req.body?.endDate);
+    const specification = await withRecurring(await openPastPeriod(param(req, "patientId"), req.body?.startDate, req.body?.endDate));
     return res.json({ success: true, specification });
   } catch (err) {
     return res.status(statusOf(err)).json({ success: false, message: errorMessage(err) });
@@ -118,7 +123,9 @@ const openPeriod = async (req: Request, res: Response) => {
 // smeštaj za period (aktivan) se postavlja sam — period posle njega
 const chooseBillingPeriod = async (req: Request, res: Response) => {
   try {
-    const { billing, active } = await setBillingPeriod(param(req, "patientId"), req.body ?? {});
+    const chosen = await setBillingPeriod(param(req, "patientId"), req.body ?? {});
+    const billing = await withRecurring(chosen.billing);
+    const active = await withRecurring(chosen.active);
     return res.json({ success: true, specification: billing, active });
   } catch (err) {
     return res.status(statusOf(err)).json({ success: false, message: errorMessage(err) });
@@ -139,7 +146,7 @@ const activatePeriod = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: "Nedostaje opseg datuma" });
     }
 
-    const spec = await activateSpecificationPeriod(patientId, startDate, endDate);
+    const spec = await withRecurring(await activateSpecificationPeriod(patientId, startDate, endDate));
     return res.json({ success: true, specification: spec });
   } catch (err) {
     console.error("activatePeriod error:", err);
@@ -156,7 +163,7 @@ const activateNextPeriod = async (req: Request, res: Response) => {
       return res.status(403).json({ success: false, message: "Nemate dozvolu da menjate period specifikacije" });
     }
 
-    const spec = await activateNextSpecificationPeriod(patientId);
+    const spec = await withRecurring(await activateNextSpecificationPeriod(patientId));
     return res.json({ success: true, specification: spec });
   } catch (err) {
     console.error("activateNextPeriod error:", err);
@@ -174,7 +181,7 @@ const activateExisting = async (req: Request, res: Response) => {
       return res.status(403).json({ success: false, message: "Nemate dozvolu da menjate period specifikacije" });
     }
 
-    const spec = await activateExistingSpecification(patientId, specId);
+    const spec = await withRecurring(await activateExistingSpecification(patientId, specId));
     return res.json({ success: true, specification: spec });
   } catch (err) {
     console.error("activateExisting error:", err);
@@ -349,10 +356,11 @@ const getSpecificationHistory = async (req: Request, res: Response) => {
 const getSpecificationById = async (req: Request, res: Response) => {
   try {
     const id = param(req, "id");
-    const specification = await Specification.findById(id);
-    if (!specification) {
+    const found = await Specification.findById(id);
+    if (!found) {
       return res.status(404).json({ success: false, message: "Specifikacija nije pronađena." });
     }
+    const specification = await withRecurring(found);
     return res.json({ success: true, specification });
   } catch (err) {
     console.error(err);

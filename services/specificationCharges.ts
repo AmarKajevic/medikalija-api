@@ -449,6 +449,8 @@ export async function removeSpecItem(specId: Id, itemId: Id) {
     { specItem: removed._id, status: "accepted" },
     { $set: { status: "pending", reviewedBy: null, reviewedAt: null, specification: null, specItem: null, chargedPrice: 0 } }
   );
+  // Mesečna usluga: uprava je ručno obrisala naplatu za ovaj period — ne vraća se sama
+  await SupplyEntry.updateMany({ "charges.specItem": removed._id }, { $set: { "charges.$.specItem": null, "charges.$.skipped": true } });
   return { specification: saved, fullyReverted };
 }
 

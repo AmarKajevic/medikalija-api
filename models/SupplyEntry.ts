@@ -1,7 +1,7 @@
 import mongoose, { type HydratedDocumentFromSchema } from "mongoose";
 import { SUPPLY_KINDS } from "./SupplyOption.js";
 
-// Usluga perionice veša ili higijenski paket za korisnika, i od koga je:
+// Usluga perionice veša, higijenski paket ili dodatna fizikalna terapija za korisnika, i od koga je:
 //  - od doma: naplaćuje se u specifikaciji (stavka na poslednjem mestu). Kad unese uprava, ide
 //    odmah; kad unese socijalni radnik, čeka odobrenje uprave ("Za odobrenje").
 //  - od srodnika, staratelja, korisnika...: samo se beleži (ne naplaćuje se).
@@ -39,6 +39,24 @@ const supplyEntrySchema = new mongoose.Schema(
     specification: { type: mongoose.Schema.Types.ObjectId, ref: "Specification", default: null },
     specItem: { type: mongoose.Schema.Types.ObjectId, default: null },
     chargedPrice: { type: Number, default: 0 },
+
+    /**
+     * Mesečna usluga (od doma): posle odobrenja se sama naplaćuje u svakom redovnom periodu
+     * specifikacije od `date` do `endDate` (null = u toku). Period se naplaćuje ako se bar
+     * jednim danom preklapa sa uslugom. Vidi services/supplies.ts (syncRecurringForSpec).
+     */
+    recurring: { type: Boolean, default: false },
+    endDate: { type: Date, default: null },
+    /** Periodi u kojima je mesečna usluga naplaćena; skipped = uprava je ručno obrisala stavku */
+    charges: [
+      {
+        _id: false,
+        specification: { type: mongoose.Schema.Types.ObjectId, ref: "Specification", required: true },
+        specItem: { type: mongoose.Schema.Types.ObjectId, default: null },
+        price: { type: Number, default: 0 },
+        skipped: { type: Boolean, default: false },
+      },
+    ],
   },
   { timestamps: true }
 );
@@ -46,6 +64,8 @@ const supplyEntrySchema = new mongoose.Schema(
 supplyEntrySchema.index({ patient: 1, kind: 1, date: -1 });
 supplyEntrySchema.index({ status: 1, date: 1 });
 supplyEntrySchema.index({ specItem: 1 });
+supplyEntrySchema.index({ patient: 1, recurring: 1, status: 1 });
+supplyEntrySchema.index({ "charges.specItem": 1 });
 
 export type SupplyEntryDoc = HydratedDocumentFromSchema<typeof supplyEntrySchema>;
 export default mongoose.model("SupplyEntry", supplyEntrySchema);

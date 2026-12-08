@@ -1,11 +1,11 @@
 import mongoose, { type InferSchemaType } from "mongoose";
 
-// Opcije "Usluge perionice veša" i "Higijenski paket" (npr. "Pranje i peglanje", "Paket — mesečni"):
+// Opcije "Usluge perionice veša", "Higijenski paket" i "Dodatne fizikalne terapije" (npr. "Pranje i peglanje", "Paket — mesečni"):
 // naziv i cena u dinarima. Katalog vode admin i socijalni radnik; cena se naplaćuje samo kad je
 // usluga/paket od doma (vidi SupplyEntry).
-export const SUPPLY_KINDS = ["laundry", "hygiene"] as const;
+export const SUPPLY_KINDS = ["laundry", "hygiene", "physio"] as const;
 export type SupplyKind = (typeof SUPPLY_KINDS)[number];
-export const SUPPLY_KIND_LABEL: Record<SupplyKind, string> = { laundry: "Usluge perionice veša", hygiene: "Higijenski paket" };
+export const SUPPLY_KIND_LABEL: Record<SupplyKind, string> = { laundry: "Usluge perionice veša", hygiene: "Higijenski paket", physio: "Dodatne fizikalne terapije" };
 
 const supplyOptionSchema = new mongoose.Schema(
   {
