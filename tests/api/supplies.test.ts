@@ -120,3 +120,70 @@ describe("karton korisnika: Osnovno", () => {
     assert.deepEqual(forSocial.contract, { priceEUR: 950, room: "dvokrevetna soba", categories: [] });
   });
 });
+
+describe("mesečne usluge (svakog meseca dok se ne obustavi)", () => {
+  const key = (d: Date) => d.toISOString().slice(0, 10);
+  const itemsOf = async (specId: unknown, category: string) =>
+    ((await Specification.findById(specId).lean())?.items ?? []).filter((i) => i.category === category);
+
+  test("posle odobrenja ide u svaki period; obustava uklanja iz perioda koji počinju posle datuma", async () => {
+    const opt = await option("hygiene", "Mesečni paket", 3200);
+    const first = (await as(admin).get(`/api/specification/${patientId}`)).body.specification;
+    const res = await as(admin).post("/api/supplies/entries", { kind: "hygiene", patientId, optionId: opt, provider: "home", recurring: true, date: key(new Date(first.startDate)) });
+    assert.equal(res.status, 201, res.body.message);
+    assert.equal(res.body.entry.status, "accepted");
+    assert.equal(res.body.entry.recurring, true);
+    assert.equal((await itemsOf(first._id, "hygiene")).length, 1);
+
+    // Sledeći period: naplata se upisuje sama kad se period otvori, i samo jednom
+    const next = (await as(admin).post(`/api/specification/${patientId}/activate-next`)).body.specification;
+    assert.equal(next.items.filter((i: { category: string }) => i.category === "hygiene").length, 1);
+    await as(admin).get(`/api/specification/${patientId}`);
+    await as(admin).get(`/api/specification/view/${next._id}`);
+    assert.equal((await itemsOf(next._id, "hygiene")).length, 1, "nema dvostruke naplate");
+    assert.equal((await itemsOf(first._id, "hygiene"))[0]?.price, 3200);
+
+    const id = res.body.entry._id;
+    assert.equal((await as(social).post(`/api/supplies/entries/${id}/stop`, { endDate: key(new Date(first.endDate)) })).status, 403, "obustavlja uprava");
+    assert.equal((await as(admin).post(`/api/supplies/entries/${id}/stop`, { endDate: "2000-01-01" })).status, 400, "ne pre početka");
+
+    // Korisnik je prestao pre početka drugog perioda: iz njega se briše, prvi ostaje
+    const stop = await as(admin).post(`/api/supplies/entries/${id}/stop`, { endDate: key(new Date(first.endDate)) });
+    assert.equal(stop.status, 200, stop.body.message);
+    assert.equal((await itemsOf(next._id, "hygiene")).length, 0);
+    assert.equal((await itemsOf(first._id, "hygiene")).length, 1);
+    await as(admin).get(`/api/specification/view/${next._id}`);
+    assert.equal((await itemsOf(next._id, "hygiene")).length, 0, "ne vraća se posle obustave");
+
+    // Ponovo traje (prazan datum)
+    assert.equal((await as(admin).post(`/api/supplies/entries/${id}/stop`, { endDate: "" })).status, 200);
+    assert.equal((await itemsOf(next._id, "hygiene")).length, 1);
+
+    // Uprava ručno obriše naplatu iz perioda: ne vraća se sama
+    const item = (await itemsOf(next._id, "hygiene"))[0]!;
+    assert.equal((await as(admin).del(`/api/specification/${next._id}/item/${item._id}`)).status, 200);
+    await as(admin).get(`/api/specification/view/${next._id}`);
+    assert.equal((await itemsOf(next._id, "hygiene")).length, 0);
+
+    // Brisanje unosa uklanja naplatu iz svih perioda
+    assert.equal((await as(admin).del(`/api/supplies/entries/${id}`)).status, 200);
+    assert.equal((await itemsOf(first._id, "hygiene")).length, 0);
+  });
+
+  test("dodatna fizikalna terapija: socijalni radnik pravi opcije i unosi, uprava odobrava; vidi se na kartonu", async () => {
+    const opt = await option("physio", "Dve nedeljno", 6000);
+    const res = await as(social).post("/api/supplies/entries", { kind: "physio", patientId, optionId: opt, provider: "home", recurring: true });
+    assert.equal(res.body.entry.status, "pending");
+    assert.equal((await specItems()).length, 0);
+    const ok = await as(admin).post(`/api/supplies/entries/${res.body.entry._id}/accept`);
+    assert.equal(ok.status, 200, ok.body.message);
+    const item = (await specItems()).find((i) => i.category === "physio");
+    assert.equal(item?.name, "Dodatna fizikalna terapija — Dve nedeljno");
+    assert.equal(item?.price, 6000);
+
+    const facts = (await as(admin).get(`/api/supplies/patient/${patientId}/facts`)).body;
+    assert.equal(facts.physio.length, 1);
+    assert.equal(facts.physio[0].recurring, true);
+    assert.equal(facts.physio[0].endDate, null);
+  });
+});

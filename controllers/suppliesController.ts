@@ -1,4 +1,4 @@
-// Usluge perionice veša i higijenski paketi: katalog opcija, unosi po korisniku, odobravanje,
+// Usluge perionice veša, higijenski paketi i dodatne fizikalne terapije: katalog opcija, unosi po korisniku, odobravanje,
 // i "Osnovno" za karton korisnika (pokretljivost, cena iz ugovora, perionica, higijena).
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
@@ -9,7 +9,8 @@ import { errorMessage, httpError, statusOf } from "../utils/errors.js";
 import { param } from "../utils/http.js";
 import { isManagerRole } from "../middleware/requireRole.js";
 import { round2 } from "../services/specificationCharges.js";
-import { acceptSupplyEntry, createSupplyEntry, deleteSupplyEntry, parseKind, rejectSupplyEntry } from "../services/supplies.js";
+import { acceptSupplyEntry, createSupplyEntry, deleteSupplyEntry, parseKind, rejectSupplyEntry, stopSupplyEntry } from "../services/supplies.js";
+import { addDays, today } from "../utils/dateUtils.js";
 
 const fail = (res: Response, err: unknown) => {
   if ((err as { code?: number }).code === 11000) return res.status(409).json({ success: false, message: "Opcija sa tim nazivom već postoji." });
@@ -138,6 +139,16 @@ export const rejectEntry = async (req: Request, res: Response) => {
   }
 };
 
+// POST /api/supplies/entries/:id/stop { endDate } — obustava mesečne usluge (prazno = ponovo traje)
+export const stopEntry = async (req: Request, res: Response) => {
+  try {
+    const { entry, message } = await stopSupplyEntry(param(req, "id"), req.body?.endDate);
+    res.json({ success: true, entry, message });
+  } catch (err) {
+    fail(res, err);
+  }
+};
+
 // ---------- karton korisnika: "Osnovno" ----------
 
 const ROOM_LABEL: Record<string, string> = { single: "jednokrevetna soba", double: "dvokrevetna soba", any: "soba po raspoloživosti" };
@@ -149,10 +160,17 @@ export const patientFacts = async (req: Request, res: Response) => {
   try {
     const id = param(req, "id");
     if (!mongoose.isValidObjectId(id)) throw httpError(400, "Neispravan korisnik.");
-    const [profile, entries] = await Promise.all([
+    const fields = "kind name amount unitPriceRSD provider providerName date status recurring endDate";
+    const [profile, recent, monthly] = await Promise.all([
       SocialProfile.findOne({ patient: id }).select("socialHealth contract").lean<{ socialHealth?: Record<string, string>; contract?: { priceEUR?: number | null; roomType?: string; categories?: number[] } }>(),
-      SupplyEntry.find({ patient: id, status: { $ne: "rejected" } }).sort({ date: -1 }).limit(40).select("kind name amount provider providerName date status").lean(),
+      SupplyEntry.find({ patient: id, recurring: { $ne: true }, status: { $ne: "rejected" } }).sort({ date: -1 }).limit(40).select(fields).lean(),
+      // Mesečne usluge: one u toku (ili na odobrenju) i one obustavljene u poslednjih mesec dana
+      SupplyEntry.find({ patient: id, recurring: true, status: { $in: ["pending", "accepted"] }, $or: [{ endDate: null }, { endDate: { $gte: addDays(today(), -31) } }] })
+        .sort({ date: -1 })
+        .select(fields)
+        .lean(),
     ]);
+    const entries = [...monthly, ...recent];
     const sh = profile?.socialHealth ?? {};
     const contract = CONTRACT_ROLES.includes(req.user.role) && profile?.contract
       ? {
@@ -167,6 +185,7 @@ export const patientFacts = async (req: Request, res: Response) => {
       contract,
       laundry: entries.filter((e) => e.kind === "laundry").slice(0, 5),
       hygiene: entries.filter((e) => e.kind === "hygiene").slice(0, 5),
+      physio: entries.filter((e) => e.kind === "physio").slice(0, 5),
       canManage: isManagerRole(req.user.role) || req.user.role === "social-worker",
     });
   } catch (err) {
