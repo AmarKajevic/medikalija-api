@@ -20,6 +20,20 @@ import SocialNote from "../models/SocialNote.js";
 import MedicalReport from "../models/MedicalReport.js";
 import NurseEntry from "../models/NurseEntry.js";
 import CalendarEvent from "../models/CalendarEvent.js";
+import SupplyEntry from "../models/SupplyEntry.js";
+import SupplyOption from "../models/SupplyOption.js";
+import Analysis from "../models/Analysis.js";
+import Combination from "../models/Combination.js";
+import CombinationGroup from "../models/CombinationGroup.js";
+import DiagnosisTemplate from "../models/DiagnosisTemplate.js";
+import CareTask from "../models/CareTask.js";
+import LodgingPrice from "../models/LodgingPrice.js";
+import LodgingNote from "../models/LodgingNote.js";
+import PhysioPrice from "../models/PhysioPrice.js";
+import ProfessionalService from "../models/ProfessionalService.js";
+import ExtraCost from "../models/ExtraCost.js";
+import EventTitle from "../models/EventTitle.js";
+import ItemBundle from "../models/ItemBundle.js";
 
 export const ACTIVITY_ACTION = "activity";
 
@@ -29,6 +43,15 @@ export type LogCategory = "patients" | "dossier" | "billing" | "inventory" | "en
 const ID = "([0-9a-fA-F]{24})";
 type Ref = "patient" | "spec" | "document" | "note" | "report" | "entry" | "event";
 
+type Body = Record<string, unknown> | undefined;
+
+/** Šta se zna o radnji: telo zahteva, odgovor i stavka pročitana PRE izmene (npr. naziv obrisanog) */
+interface Ctx {
+  body: Body;
+  payload: Body;
+  before: Body;
+}
+
 interface Rule {
   method: string;
   path: RegExp;
@@ -37,15 +60,43 @@ interface Rule {
   category?: LogCategory;
   /** Na šta se odnosi id iz putanje (prva grupa u regex-u) — da se nađe korisnik */
   ref?: Ref;
+  /** Oblast koja se prikazuje kao vrsta (npr. "Analize" za cenovnik analiza) */
+  area?: string;
+  /** Čita stavku pre izmene (iz grupa u putanji) — za naziv obrisanog i korisnika */
+  lookup?: (m: RegExpExecArray) => Promise<Body>;
+  /** Tačniji opis kad zavisi od podataka (npr. vrsta usluge) */
+  more?: (c: Ctx) => { label?: string; area?: string; detail?: string };
 }
 
-const r = (method: string, path: string, label: string | null, category?: LogCategory, ref?: Ref): Rule => ({
+const r = (method: string, path: string, label: string | null, category?: LogCategory, ref?: Ref, extra: Partial<Rule> = {}): Rule => ({
   method,
   path: new RegExp(`^/api${path.replace(/:id/g, ID)}/?$`),
   label,
   category,
   ref,
+  ...extra,
 });
+
+const lean = (q: { lean: () => Promise<unknown> }) => q.lean() as Promise<Body>;
+
+// ---------- usluge: perionica veša, higijenski paket, dodatna fizikalna terapija ----------
+const SUPPLY_AREA: Record<string, string> = { laundry: "Perionica veša", hygiene: "Higijenski paket", physio: "Dodatne fizikalne terapije" };
+const sub = (v: unknown) => (v && typeof v === "object" ? (v as Record<string, unknown>) : undefined);
+const supplyOf = (c: Ctx) => sub(c.payload?.entry) ?? sub(c.payload?.option) ?? c.before;
+const supplyArea = (c: Ctx) => SUPPLY_AREA[String(c.body?.kind ?? supplyOf(c)?.kind ?? "")] ?? "Usluge";
+const supplyName = (c: Ctx) => String(supplyOf(c)?.name ?? c.body?.name ?? "");
+const day = (v: unknown) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? ""));
+  return m ? `${m[3]}.${m[2]}.${m[1]}.` : "";
+};
+const supply = (label: string) => (c: Ctx) => ({ label, area: supplyArea(c), detail: supplyName(c) });
+const findEntry = (m: RegExpExecArray) => lean(SupplyEntry.findById(m[1], { name: 1, kind: 1, patient: 1, recurring: 1 }));
+const findOption = (m: RegExpExecArray) => lean(SupplyOption.findById(m[1], { name: 1, kind: 1 }));
+
+async function specItem(m: RegExpExecArray): Promise<Body> {
+  const spec = (await Specification.findOne({ _id: m[1], "items._id": m[2] }, { "items.$": 1 }).lean()) as { items?: Array<{ name?: string }> } | null;
+  return spec?.items?.[0] ? { name: spec.items[0].name ?? "" } : undefined;
+}
 
 const RULES: Rule[] = [
   // ---------- ne beleži se ----------
@@ -83,6 +134,7 @@ const RULES: Rule[] = [
   r("POST", "/social/payer-options", "Dodata opcija „Ko plaća smeštaj”", "dossier"),
   r("PUT", "/social/documents/:id", "Izmenjen dokument dosijea", "dossier", "document"),
   r("POST", "/social/documents/:id/finalize", "Zaključen dokument dosijea", "dossier", "document"),
+  r("POST", "/social/documents/:id/reopen", "Otvoren zaključen dokument radi izmene", "dossier", "document"),
   r("DELETE", "/social/documents/:id", "Obrisan nacrt dokumenta", "dossier"),
   r("POST", "/social/templates", "Dodat Word šablon", "dossier"),
   r("PUT", "/social/templates/:id", "Izmenjen Word šablon", "dossier"),
@@ -102,21 +154,60 @@ const RULES: Rule[] = [
   r("POST", "/specification/:id/share", null), // pravi se pri svakom PDF-u sa QR kodom
   r("DELETE", "/specification/:id/shares", "Poništeni linkovi za pregled specifikacije", "billing", "spec"),
   r("POST", "/specification/:id/payment", "Izmenjen status uplate specifikacije", "billing", "spec"),
-  r("POST", "/supplies/options", "Dodata opcija (perionica / higijenski paket)", "catalog"),
-  r("PUT", "/supplies/options/:id", "Izmenjena opcija (perionica / higijenski paket)", "catalog"),
-  r("DELETE", "/supplies/options/:id", "Obrisana opcija (perionica / higijenski paket)", "catalog"),
-  r("POST", "/supplies/entries", "Unos: perionica veša / higijenski paket", "billing"),
-  r("DELETE", "/supplies/entries/:id", "Obrisan unos (perionica / higijenski paket)", "billing"),
-  r("POST", "/supplies/entries/:id/accept", "Odobren unos (perionica / higijenski paket)", "billing"),
-  r("POST", "/supplies/entries/:id/reject", "Odbijen unos (perionica / higijenski paket)", "billing"),
+  r("POST", "/supplies/options", "Nova opcija u cenovniku", "catalog", undefined, { more: supply("Nova opcija u cenovniku") }),
+  r("PUT", "/supplies/options/:id", "Izmenjena opcija u cenovniku", "catalog", undefined, { lookup: findOption, more: supply("Izmenjena opcija u cenovniku") }),
+  r("DELETE", "/supplies/options/:id", "Obrisana opcija iz cenovnika", "catalog", undefined, { lookup: findOption, more: supply("Obrisana opcija iz cenovnika") }),
+  r("POST", "/supplies/entries", "Nov unos usluge", "billing", undefined, {
+    more: (c) => {
+      const e = sub(c.payload?.entry);
+      const label =
+        e?.kind === "physio"
+          ? "Zabeležena dodatna fizikalna terapija"
+          : e?.status === "logged"
+            ? "Zabeležena usluga (nije od doma, ne naplaćuje se)"
+            : e?.recurring
+              ? e?.status === "pending"
+                ? "Nova mesečna usluga — poslata na odobrenje"
+                : "Nova mesečna usluga — naplaćuje se svakog meseca"
+              : e?.status === "pending"
+                ? "Nova usluga — poslata na odobrenje"
+                : "Nova usluga — dodata u specifikaciju";
+      return { label, area: supplyArea(c), detail: supplyName(c) };
+    },
+  }),
+  r("DELETE", "/supplies/entries/:id", "Obrisan unos usluge", "billing", undefined, { lookup: findEntry, more: supply("Obrisan unos usluge") }),
+  r("POST", "/supplies/entries/:id/accept", "Odobrena usluga", "billing", undefined, {
+    lookup: findEntry,
+    more: (c) => ({ label: c.before?.recurring ? "Odobrena mesečna usluga" : "Odobrena usluga — dodata u specifikaciju", area: supplyArea(c), detail: supplyName(c) }),
+  }),
+  r("POST", "/supplies/entries/:id/reject", "Odbijena usluga", "billing", undefined, { lookup: findEntry, more: supply("Odbijena usluga") }),
+  r("POST", "/supplies/entries/:id/stop", "Obustavljena mesečna usluga", "billing", undefined, {
+    lookup: findEntry,
+    more: (c) => ({
+      label: c.body?.endDate ? `Obustavljena mesečna usluga (prestala ${day(c.body.endDate)})` : "Mesečna usluga ponovo traje",
+      area: supplyArea(c),
+      detail: supplyName(c),
+    }),
+  }),
   r("POST", "/specification/:id/email", "Specifikacija poslata mejlom", "billing", "spec"),
   r("POST", "/specification/:id/billing", "Sačuvan obračun (dug, smeštaj, kurs)", "billing", "spec"),
   r("PATCH", "/specification/:id/note", "Izmenjena napomena specifikacije", "billing", "spec"),
   r("POST", "/specification/:id/add-costs", "Dodat trošak u specifikaciju", "billing", "spec"),
-  r("PATCH", "/specification/:id/item/[0-9a-fA-F]{24}", "Izmenjena stavka specifikacije", "billing", "spec"),
-  r("DELETE", "/specification/:id/item/[0-9a-fA-F]{24}", "Obrisana stavka specifikacije", "billing", "spec"),
+  r("PATCH", "/specification/:id/item/([0-9a-fA-F]{24})", "Izmenjena stavka specifikacije", "billing", "spec", {
+    lookup: specItem,
+    more: (c) => ({ detail: [c.before?.name, c.body?.amount !== undefined ? `nova količina ${String(c.body.amount).replace(".", ",")}` : ""].filter(Boolean).join(" · ") }),
+  }),
+  r("DELETE", "/specification/:id/item/([0-9a-fA-F]{24})", "Obrisana stavka specifikacije", "billing", "spec", { lookup: specItem, more: (c) => ({ detail: String(c.before?.name ?? "") }) }),
 
   r("DELETE", "/(?:medicine|articles|diagnosis|analysis/combination)/patient/:id/[a-z]+/delete-all", "Obrisana istorija korisnika", "patients", "patient"),
+  r("POST", "/bundles/:id/charge", "Kombinacija stavki dodata u specifikaciju", "billing", undefined, {
+    area: "Kombinacije stavki",
+    lookup: (m) => lean(ItemBundle.findById(m[1], { name: 1 })),
+    more: (c) => ({
+      label: c.payload?.partial ? "Kombinacija stavki delimično dodata u specifikaciju" : "Kombinacija stavki dodata u specifikaciju",
+      detail: [c.before?.name, Array.isArray(c.payload?.added) ? (c.payload.added as string[]).join(", ") : ""].filter(Boolean).join(": "),
+    }),
+  }),
   r("POST", "/physio-prices/charge", "Fizikalna terapija naplaćena u specifikaciji", "billing"),
   r("POST", "/professional-services/charge", "Stručna usluga dodata u specifikaciju", "billing"),
 
@@ -147,9 +238,9 @@ const RULES: Rule[] = [
   r("POST", "/calendar", "Zakazan događaj", "calendar"),
   r("PUT", "/calendar/:id", "Izmenjen događaj", "calendar", "event"),
   r("DELETE", "/calendar/:id", "Obrisan događaj", "calendar"),
-  r("POST", "/calendar/titles", "Dodat naziv događaja", "catalog"),
-  r("PUT", "/calendar/titles/:id", "Izmenjen naziv događaja", "catalog"),
-  r("DELETE", "/calendar/titles/:id", "Obrisan naziv događaja", "catalog"),
+  r("POST", "/calendar/titles", "Dodat naziv događaja", "catalog", undefined, { area: "Kalendar" }),
+  r("PUT", "/calendar/titles/:id", "Izmenjen naziv događaja", "catalog", undefined, { area: "Kalendar", lookup: (m) => lean(EventTitle.findById(m[1], { name: 1 })) }),
+  r("DELETE", "/calendar/titles/:id", "Obrisan naziv događaja", "catalog", undefined, { area: "Kalendar", lookup: (m) => lean(EventTitle.findById(m[1], { name: 1 })) }),
 
   // ---------- osoblje ----------
   r("POST", "/auth/invitations", "Pozvan novi član osoblja", "staff"),
@@ -166,50 +257,99 @@ const RULES: Rule[] = [
   r("PUT", "/exchange-rates", "Izmenjen kurs evra", "settings"),
 ];
 
-// Šabloni i cenovnici: ista tri pravila za svaki
-const CATALOG: Array<[string, string]> = [
-  ["/analysis", "analiza"],
-  ["/analysis/combination", "kombinacija analiza"],
-  ["/combinationGroup", "grupa analiza"],
-  ["/diagnosisTemplate", "šablon nege (učinak rada)"],
-  ["/care-tasks", "usluga (medicinsko osoblje)"],
-  ["/lodging-prices", "cena smeštaja"],
-  ["/lodging-notes", "napomena smeštaja"],
-  ["/physio-prices", "vrsta / cena fizikalne terapije"],
-  ["/professional-services", "stručna usluga"],
-  ["/extra-costs", "drugi trošak"],
+// Šabloni i cenovnici: ista pravila za svaki. Vrsta u aktivnostima je oblast (npr. "Analize"),
+// a naslov kaže šta je urađeno u cenovniku — da se ne pomeša sa unosom za korisnika.
+type NameLookup = (id: string) => Promise<Body>;
+interface CatalogDef {
+  base: string;
+  area: string;
+  /** Naslovi: dodato, izmenjeno, obrisano */
+  titles: [string, string, string];
+  /** Stari opis ("Dodata stavka: analiza") — zapisi pre ove izmene se prikazuju novim naslovom */
+  legacy: string;
+  find?: NameLookup;
+}
+const byId =
+  <T>(model: mongoose.Model<T>, field = "name"): NameLookup =>
+  async (id) => {
+    if (!mongoose.isValidObjectId(id)) return undefined;
+    const doc = (await model.findById(id, { [field]: 1 }).lean()) as Record<string, unknown> | null;
+    return doc ? { name: doc[field] } : undefined;
+  };
+export const CATALOG: CatalogDef[] = [
+  { base: "/analysis", area: "Analize", titles: ["Nova analiza u cenovniku", "Izmenjena analiza u cenovniku", "Obrisana analiza iz cenovnika"], legacy: "analiza", find: byId(Analysis) },
+  { base: "/analysis/combination", area: "Analize", titles: ["Nova kombinacija analiza", "Izmenjena kombinacija analiza", "Obrisana kombinacija analiza"], legacy: "kombinacija analiza", find: byId(Combination) },
+  { base: "/combinationGroup", area: "Analize", titles: ["Nova grupa analiza", "Izmenjena grupa analiza", "Obrisana grupa analiza"], legacy: "grupa analiza", find: byId(CombinationGroup) },
+  { base: "/diagnosisTemplate", area: "Učinak rada", titles: ["Nov šablon učinka rada", "Izmenjen šablon učinka rada", "Obrisan šablon učinka rada"], legacy: "šablon nege (učinak rada)", find: byId(DiagnosisTemplate) },
+  { base: "/care-tasks", area: "Nega", titles: ["Nova usluga nege u cenovniku", "Izmenjena usluga nege u cenovniku", "Obrisana usluga nege iz cenovnika"], legacy: "usluga (medicinsko osoblje)", find: byId(CareTask) },
+  { base: "/lodging-prices", area: "Smeštaj", titles: ["Nova cena smeštaja", "Izmenjena cena smeštaja", "Obrisana cena smeštaja"], legacy: "cena smeštaja", find: byId(LodgingPrice) },
+  { base: "/lodging-notes", area: "Smeštaj", titles: ["Nova napomena smeštaja", "Izmenjena napomena smeštaja", "Obrisana napomena smeštaja"], legacy: "napomena smeštaja", find: byId(LodgingNote, "text") },
+  {
+    base: "/physio-prices",
+    area: "Fizikalna terapija",
+    titles: ["Nova vrsta fizikalne terapije", "Izmenjena vrsta / cena fizikalne terapije", "Obrisana vrsta fizikalne terapije"],
+    legacy: "vrsta / cena fizikalne terapije",
+    find: async (kind) => {
+      const doc = (await PhysioPrice.findOne({ kind }, { name: 1, kind: 1 }).lean()) as { name?: string; kind?: string } | null;
+      return doc ? { name: doc.name || doc.kind } : undefined;
+    },
+  },
+  { base: "/professional-services", area: "Stručne usluge", titles: ["Nova stručna usluga u cenovniku", "Izmenjena stručna usluga", "Obrisana stručna usluga"], legacy: "stručna usluga", find: byId(ProfessionalService) },
+  { base: "/bundles", area: "Kombinacije stavki", titles: ["Nova kombinacija stavki", "Izmenjena kombinacija stavki", "Obrisana kombinacija stavki"], legacy: "kombinacija stavki", find: byId(ItemBundle) },
+  { base: "/extra-costs", area: "Drugi troškovi", titles: ["Nov trošak u cenovniku", "Izmenjen trošak u cenovniku", "Obrisan trošak iz cenovnika"], legacy: "drugi trošak", find: byId(ExtraCost) },
 ];
-for (const [base, what] of CATALOG) {
+for (const c of CATALOG) {
+  const lookup = c.find ? (m: RegExpExecArray) => c.find!(m[1]!) : undefined;
+  const [added, changed, removed] = c.titles;
   RULES.push(
-    r("POST", `${base}(/add)?`, `Dodata stavka: ${what}`, "catalog"),
-    r("PUT", `${base}/[^/]+`, `Izmenjena stavka: ${what}`, "catalog"),
-    r("DELETE", `${base}/[^/]+`, `Obrisana stavka: ${what}`, "catalog"),
-    r("DELETE", `${base}/(combinations|combination-groups)/[^/]+`, `Obrisana stavka: ${what}`, "catalog")
+    r("POST", `${c.base}(/add)?`, added, "catalog", undefined, { area: c.area }),
+    r("PUT", `${c.base}/([^/]+)`, changed, "catalog", undefined, { area: c.area, lookup }),
+    r("DELETE", `${c.base}/([^/]+)`, removed, "catalog", undefined, { area: c.area, lookup }),
+    r("DELETE", `${c.base}/(?:combinations|combination-groups)/([^/]+)`, removed, "catalog", undefined, { area: c.area, lookup })
   );
 }
 
+/**
+ * Prikaz zapisa iz zapisnika: oblast (vrsta) i naslov. Stari zapisi cenovnika ("Dodata stavka:
+ * analiza") dobijaju novu oblast i naslov, da se vidi da je menjan cenovnik analiza.
+ */
+export function presentLog(summary: string, fields: readonly string[] | null | undefined): { title: string; area: string } {
+  const area = fields?.[1] ?? "";
+  const m = /^(Dodata|Izmenjena|Obrisana) stavka: (.+)$/.exec(summary);
+  const def = m ? CATALOG.find((c) => c.legacy === m[2]) : undefined;
+  if (def) return { title: def.titles[m![1] === "Dodata" ? 0 : m![1] === "Izmenjena" ? 1 : 2], area: def.area };
+  return { title: summary, area };
+}
+
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function matchRule(method: string, path: string): { rule: Rule; m: RegExpExecArray } | null {
+  for (const rule of RULES) {
+    if (rule.method !== "*" && rule.method !== method) continue;
+    const m = rule.path.exec(path);
+    if (m) return { rule, m };
+  }
+  return null;
+}
 
 // Upisi koji su u toku (upisuju se posle odgovora). Testovi ih sačekaju pre brisanja baze.
 const inFlight = new Set<Promise<unknown>>();
 export const settleActivityLog = () => Promise.allSettled([...inFlight]);
 
 export function describeRequest(method: string, path: string): { label: string | null; category: LogCategory; ref?: Ref; id?: string } {
-  for (const rule of RULES) {
-    if (rule.method !== "*" && rule.method !== method) continue;
-    const m = rule.path.exec(path);
-    if (!m) continue;
-    return { label: rule.label, category: rule.category ?? "other", ref: rule.ref, id: m[1] };
+  const found = matchRule(method, path);
+  if (found) {
+    const { rule, m } = found;
+    return { label: rule.label, category: rule.category ?? "other", ...(rule.ref ? { ref: rule.ref } : {}), ...(m[1] ? { id: m[1] } : {}) };
   }
   // Ruta bez pravila (npr. dodata kasnije): beleži se opštim opisom
   return { label: `Izmena (${method} ${path.replace(/^\/api/, "").replace(/[0-9a-fA-F]{24}/g, "…")})`, category: "other" };
 }
 
-type Body = Record<string, unknown> | undefined;
 const oid = (v: unknown) => (typeof v === "string" && mongoose.isValidObjectId(v) ? v : v && typeof v === "object" && "_id" in v ? String((v as { _id: unknown })._id) : null);
 
 // Kog korisnika (pacijenta) se radnja tiče: iz putanje, tela zahteva ili odgovora
-async function patientOf(ref: Ref | undefined, id: string | undefined, body: Body, payload: Body): Promise<string | null> {
+async function patientOf(ref: Ref | undefined, id: string | undefined, body: Body, payload: Body, before?: Body): Promise<string | null> {
   try {
     if (ref && id) {
       if (ref === "patient") return id;
@@ -229,9 +369,13 @@ async function patientOf(ref: Ref | undefined, id: string | undefined, body: Bod
     }
     const fromBody = oid(body?.patientId) ?? oid(body?.patient);
     if (fromBody) return fromBody;
+    if (before) {
+      const fromBefore = oid(before.patient);
+      if (fromBefore) return fromBefore;
+    }
     // Novi korisnik, dokument, događaj...: id je u odgovoru
     const p = payload ?? {};
-    return oid((p.patient as Body)?._id) ?? oid((p.document as Body)?.patient) ?? oid((p.event as Body)?.patient) ?? oid(p.patientId) ?? null;
+    return oid((p.patient as Body)?._id) ?? oid((p.document as Body)?.patient) ?? oid((p.event as Body)?.patient) ?? oid((p.entry as Body)?.patient) ?? oid(p.patientId) ?? null;
   } catch {
     return null;
   }
@@ -240,8 +384,9 @@ async function patientOf(ref: Ref | undefined, id: string | undefined, body: Bod
 // Naziv stavke (lek, usluga, događaj...) — samo nazivi, nikad lični podaci: kod korisnika,
 // dosijea i osoblja "name" je ime osobe, pa se tamo ne uzima
 const NAMED: LogCategory[] = ["inventory", "catalog", "calendar", "billing"];
-function detailOf(category: LogCategory, body: Body, payload: Body): string {
+function detailOf(category: LogCategory, body: Body, payload: Body, before?: Body): string {
   if (!NAMED.includes(category)) return "";
+  if (typeof before?.name === "string" && before.name.trim() && !body?.name) return before.name.trim().slice(0, 120);
   const fromPayload = (key: string) => {
     const v = payload?.[key] as Body;
     return typeof v?.name === "string" ? v.name : typeof v?.title === "string" ? v.title : "";
@@ -254,32 +399,39 @@ function detailOf(category: LogCategory, body: Body, payload: Body): string {
 /** Middleware: posle uspešnog zahteva koji menja podatke upisuje radnju u zapisnik. */
 export function recordActivity(req: Request, res: Response, next: NextFunction) {
   if (!MUTATING.has(req.method)) return next();
+  const path = req.originalUrl.split("?")[0]!.replace(/\/+$/, "");
+  const found = matchRule(req.method, path);
+  if (found && found.rule.label === null) return next();
   // Odgovor se pamti da bi se iz njega pročitao id novog korisnika/dokumenta
   const json = res.json.bind(res);
   res.json = (data: unknown) => {
     res.locals.activityPayload = data;
     return json(data);
   };
+  // Stavka pre izmene (npr. naziv onoga što se briše) — jedan upit, samo za takve rute
+  const before: Promise<Body> = found?.rule.lookup ? found.rule.lookup(found.m).catch(() => undefined) : Promise.resolve(undefined);
   res.on("finish", () => {
     if (res.statusCode >= 400 || !req.user?._id) return;
-    const path = req.originalUrl.split("?")[0]!.replace(/\/+$/, "");
     const what = describeRequest(req.method, path);
     if (!what.label) return;
     const body = (req.body ?? undefined) as Body;
     const payload = (res.locals.activityPayload ?? undefined) as Body;
     const write = (async () => {
-      const patient = await patientOf(what.ref, what.id, body, payload);
+      const prior = await before;
+      const extra = found?.rule.more?.({ body, payload, before: prior }) ?? {};
+      const area = extra.area ?? found?.rule.area ?? "";
+      const patient = await patientOf(what.ref, what.id, body, payload, prior);
       await AuditLog.create({
         action: ACTIVITY_ACTION,
         user: req.user._id,
         patient,
-        summary: what.label!.slice(0, 300),
-        fields: [what.category],
-        detail: detailOf(what.category, body, payload),
+        summary: (extra.label ?? what.label!).slice(0, 300),
+        fields: area ? [what.category, area] : [what.category],
+        detail: (extra.detail || detailOf(what.category, body, payload, prior)).slice(0, 120),
       });
     })().catch((err) => console.error("activity log:", err));
     inFlight.add(write);
     void write.finally(() => inFlight.delete(write));
   });
-  next();
+  before.then(() => next(), () => next());
 }

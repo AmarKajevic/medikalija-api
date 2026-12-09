@@ -20,7 +20,7 @@ import SocialNote from "../models/SocialNote.js";
 import MedicalReport, { VISIT_KIND_LABEL, type VisitKind } from "../models/MedicalReport.js";
 import AuditLog from "../models/AuditLog.js";
 import PhysioReport, { PHYSIO_REPORT_TYPE_LABEL, type PhysioReportType } from "../models/PhysioReport.js";
-import { ACTIVITY_ACTION, type LogCategory } from "./activityLog.js";
+import { ACTIVITY_ACTION, presentLog, type LogCategory } from "./activityLog.js";
 import type { NamedRef, PatientRef, UserRef } from "../models/populated.js";
 
 // Radnje iz zapisnika (services/activityLog.ts) dobijaju vrstu po oblasti: korisnici, dosije, obračun...
@@ -39,6 +39,8 @@ export interface StaffActivity {
   title: string;
   detail: string;
   status: ActivityStatus;
+  /** Oblast radnje iz zapisnika (npr. "Analize" kad je menjan cenovnik analiza) — prikazuje se kao vrsta */
+  area?: string;
 }
 
 export interface StaffActivityQuery {
@@ -238,16 +240,20 @@ export async function loadStaffActivity({ from, to, userId, limit = 1000, kinds 
     })),
     ...logs
       .filter((l) => !kinds || kinds.includes((l.fields?.[0] ?? "other") as LogCategory))
-      .map((l) => ({
-        id: String(l._id),
-        kind: ((l.fields?.[0] ?? "other") as LogCategory),
-        at: l.createdAt,
-        patient: patientOf(l.patient),
-        by: person(l.user),
-        title: l.summary,
-        detail: l.detail ?? "",
-        status: "log" as const,
-      })),
+      .map((l) => {
+        const shown = presentLog(l.summary, l.fields);
+        return {
+          id: String(l._id),
+          kind: (l.fields?.[0] ?? "other") as LogCategory,
+          at: l.createdAt,
+          patient: patientOf(l.patient),
+          by: person(l.user),
+          title: shown.title,
+          detail: l.detail ?? "",
+          status: "log" as const,
+          ...(shown.area ? { area: shown.area } : {}),
+        };
+      }),
   ].sort((a, b) => b.at.getTime() - a.at.getTime());
 
   return items.slice(0, limit);

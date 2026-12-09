@@ -137,7 +137,50 @@ describe("zapisnik svih radnji osoblja", () => {
     assert.deepEqual(describeRequest("DELETE", `/api/specification/${id}/item/${id}`), { label: "Obrisana stavka specifikacije", category: "billing", ref: "spec", id });
     assert.equal(describeRequest("PUT", `/api/medical-reports/${id}`).label, null, "automatsko čuvanje nacrta se ne beleži");
     assert.equal(describeRequest("POST", "/api/auth/login").label, null);
-    assert.equal(describeRequest("PUT", `/api/care-tasks/${id}`).label, "Izmenjena stavka: usluga (medicinsko osoblje)");
+    assert.equal(describeRequest("PUT", `/api/care-tasks/${id}`).label, "Izmenjena usluga nege u cenovniku");
+    assert.equal(describeRequest("POST", "/api/analysis").label, "Nova analiza u cenovniku");
+    assert.equal(describeRequest("POST", `/api/analysis/combination/addToPatient/${id}`).label, null, "analiza za korisnika se prikazuje iz svog zapisa");
+    assert.equal(describeRequest("POST", `/api/social/documents/${id}/reopen`).label, "Otvoren zaključen dokument radi izmene");
     assert.equal(describeRequest("POST", `/api/nesto-novo/${id}`).label, "Izmena (POST /nesto-novo/…)");
+  });
+
+  test("cenovnik analiza: vrsta je Analize, naslov kaže da je menjan cenovnik; i stari zapisi", async () => {
+    const { default: AuditLog } = await import("../../models/AuditLog.js");
+    const added = await request(app).post("/api/analysis").set(authHeader(admin)).send({ name: "CRP", price: 900 });
+    assert.ok(added.status < 300, added.body.message);
+    const analysisId = added.body.analysis?._id ?? added.body._id ?? added.body.data?._id;
+    assert.ok(analysisId, JSON.stringify(added.body).slice(0, 200));
+    await request(app).delete(`/api/analysis/${analysisId}`).set(authHeader(admin)).expect(200);
+    // Zapis iz ranije verzije (pre oblasti)
+    await AuditLog.create({ action: "activity", user: admin._id, summary: "Dodata stavka: analiza", fields: ["catalog"], detail: "Glukoza" });
+    await waitForLogs(3);
+
+    const rows = (await activity()).body.activity as Array<{ kind: string; title: string; detail: string; area?: string }>;
+    const catalog = rows.filter((r) => r.kind === "catalog").map((r) => `${r.area}:${r.title}:${r.detail}`).sort();
+    assert.deepEqual(catalog, ["Analize:Nova analiza u cenovniku:CRP", "Analize:Nova analiza u cenovniku:Glukoza", "Analize:Obrisana analiza iz cenovnika:CRP"]);
+  });
+
+  test("usluge: tačan opis po vrsti, korisnik i kod odobravanja i obustave; obrisana stavka specifikacije ima naziv", async () => {
+    const pid = String(patient._id);
+    const opt = await request(app).post("/api/supplies/options").set(authHeader(admin)).send({ kind: "laundry", name: "Pranje", priceRSD: 2000 }).expect(201);
+    const first = (await request(app).get(`/api/specification/${pid}`).set(authHeader(admin))).body.specification;
+    const entry = await request(app)
+      .post("/api/supplies/entries")
+      .set(authHeader(admin))
+      .send({ kind: "laundry", patientId: pid, optionId: opt.body.option._id, provider: "home", recurring: true, date: String(first.startDate).slice(0, 10) })
+      .expect(201);
+    await request(app).post(`/api/supplies/entries/${entry.body.entry._id}/stop`).set(authHeader(admin)).send({ endDate: String(first.endDate).slice(0, 10) }).expect(200);
+    const spec = (await request(app).get(`/api/specification/${pid}`).set(authHeader(admin))).body.specification;
+    const item = spec.items.find((i: { category: string }) => i.category === "laundry");
+    await request(app).delete(`/api/specification/${spec._id}/item/${item._id}`).set(authHeader(admin)).expect(200);
+    await waitForLogs(4);
+
+    const rows = (await activity()).body.activity as Array<{ kind: string; title: string; detail: string; area?: string; patient: { name: string } | null }>;
+    const show = (r: (typeof rows)[number]) => `${r.area ?? ""}|${r.title}|${r.detail}|${r.patient?.name ?? ""}`;
+    const logs = rows.filter((r) => r.kind === "catalog" || r.kind === "billing").map(show);
+    assert.ok(logs.includes("Perionica veša|Nova opcija u cenovniku|Pranje|"), logs.join(" | "));
+    assert.ok(logs.includes("Perionica veša|Nova mesečna usluga — naplaćuje se svakog meseca|Pranje|Petar"), logs.join(" | "));
+    assert.ok(logs.some((l) => /^Perionica veša\|Obustavljena mesečna usluga \(prestala \d{2}\.\d{2}\.\d{4}\.\)\|Pranje\|Petar$/.test(l)), logs.join(" | "));
+    assert.ok(logs.includes("|Obrisana stavka specifikacije|Perionica veša — Pranje|Petar"), logs.join(" | "));
   });
 });
