@@ -235,10 +235,12 @@ interface ConsumeInput {
   specificationId?: unknown;
   /** Kad je dato (raspoređuje u period specifikacije ako datum pada u njega) */
   at?: Date | null;
+  /** Kombinacija stavki: stanje se menja i zapis o potrošnji pravi, ali stavku dodaje pozivalac */
+  skipSpec?: boolean;
 }
 
 // Daje lek/artikal pacijentu: prvo porodično stanje, ostatak sa stanja doma u specifikaciju.
-export async function consumeForPatient(kindName: ConsumableKindName, { patientId, itemId, amount, user, performedBy, specificationId, at }: ConsumeInput) {
+export async function consumeForPatient(kindName: ConsumableKindName, { patientId, itemId, amount, user, performedBy, specificationId, at, skipSpec = false }: ConsumeInput) {
   const kind = KINDS[kindName];
   const useAmount = roundQty(amount);
   if (!useAmount || useAmount <= 0) throw httpError(400, "Neispravna količina.");
@@ -293,7 +295,7 @@ export async function consumeForPatient(kindName: ConsumableKindName, { patientI
     undo.push(() => kind.Used.deleteOne({ _id: usedRecord._id }));
 
     let savedSpec = spec;
-    if (homeUsed > 0) {
+    if (homeUsed > 0 && !skipSpec) {
       const price = round2(homeUsed * unitPrice);
       ({ spec: savedSpec } = await mutateSpec(spec, (s) =>
         upsertItem(s, {
@@ -319,7 +321,7 @@ export async function consumeForPatient(kindName: ConsumableKindName, { patientI
           ? `${familyUsed} sa porodičnog stanja, ${homeUsed} naplaćeno u specifikaciji.`
           : "Dodato u specifikaciju.";
 
-    return { usedRecord, specification: savedSpec, familyUsed, homeUsed, message };
+    return { usedRecord, specification: savedSpec, familyUsed, homeUsed, unitPrice, name: String(item.name ?? ""), message };
   } catch (err) {
     for (const step of undo.reverse()) {
       try {
@@ -404,6 +406,76 @@ export async function addServiceCharge(
   return { specification: saved, itemId, price };
 }
 
+// Vraća jednu potrošnju leka/artikla: stanje doma, porodično stanje i briše zapis o potrošnji
+async function revertConsumption(kind: ConsumableKind, refId: unknown, patientId: unknown, usedId: unknown, homeAmount: number, familyAmount: number) {
+  if (homeAmount > 0) await syncPackages(kind, await giveStock(kind.Item, { _id: refId }, homeAmount));
+  if (familyAmount > 0) await giveStock(kind.Family, { patient: patientId, [kind.ref]: refId }, familyAmount, { upsert: true });
+  if (usedId) await kind.Used.deleteOne({ _id: usedId });
+}
+
+export type BundlePart =
+  | { kind: "medicine" | "article"; ref: Types.ObjectId; name: string; amount: number }
+  | { kind: "analysis"; ref: Types.ObjectId; name: string; amount: number; analyses: Array<{ _id: Types.ObjectId; name: string; price?: number | null }> }
+  | { kind: "professional" | "extra"; ref: Types.ObjectId; name: string; amount: number; unitPrice: number };
+
+const qtyText = (n: number) => String(roundQty(n)).replace(".", ",");
+
+// Kombinacija stavki (services/bundles.ts) ide u specifikaciju kao JEDNA stavka (category
+// "bundle"): naziv kombinacije, a delovi u `analyses` (naziv × količina i cena), kao kod
+// kombinacije analiza. Lekovi i materijal se i dalje uzimaju prvo sa porodičnog stanja (naplaćuje
+// se samo stanje doma), a svaki deo ima svoj zapis u `entries` da bi brisanje vratilo stanje.
+// Ako bilo koji deo ne uspe, sve prethodno se poništava — ništa se ne dodaje.
+export async function addBundleCharge({ patientId, specificationId, name, parts, user }: { patientId: Id; specificationId?: unknown; name: string; parts: BundlePart[]; user: Actor }) {
+  if (!isManagerRole(user.role)) throw httpError(403, "Stanje i specifikaciju menja samo uprava.");
+  const spec = await resolveTargetSpecification(patientId, { specificationId });
+  const undo: Array<() => Promise<unknown>> = [];
+  const lines: Array<{ _id: Types.ObjectId; name: string; price: number }> = [];
+  const entries: Array<EntryInput & { kind: string; ref: Types.ObjectId }> = [];
+
+  try {
+    for (const p of parts) {
+      const label = p.amount === 1 ? p.name : `${p.name} × ${qtyText(p.amount)}`;
+      if (p.kind === "medicine" || p.kind === "article") {
+        const res = await consumeForPatient(p.kind, { patientId, itemId: p.ref, amount: p.amount, user, specificationId: spec._id, skipSpec: true });
+        const kind = KINDS[p.kind];
+        undo.push(() => revertConsumption(kind, p.ref, patientId, res.usedRecord._id, res.homeUsed, res.familyUsed));
+        const price = round2(res.homeUsed * res.unitPrice);
+        lines.push({ _id: p.ref, name: label, price });
+        entries.push({ kind: p.kind, ref: p.ref, usedRecord: res.usedRecord._id as Types.ObjectId, homeAmount: res.homeUsed, familyAmount: res.familyUsed, price, createdBy: user._id });
+      } else if (p.kind === "analysis") {
+        const analyses = p.analyses.map((a) => ({ _id: a._id, name: a.name, price: Number(a.price) || 0 }));
+        const unit = round2(analyses.reduce((sum, a) => sum + a.price, 0));
+        for (let i = 0; i < p.amount; i++) {
+          const used = await UsedCombinations.create({ patient: patientId, combination: p.ref, analyses, totalPriceAtTheTime: unit, createdBy: user._id });
+          undo.push(() => UsedCombinations.deleteOne({ _id: used._id }));
+          entries.push({ kind: "combination", ref: p.ref, usedRecord: used._id as Types.ObjectId, price: unit, createdBy: user._id });
+        }
+        lines.push({ _id: p.ref, name: label, price: round2(unit * p.amount) });
+      } else {
+        const price = round2(Math.max(Number((p as { unitPrice?: number }).unitPrice) || 0, 0) * p.amount);
+        lines.push({ _id: p.ref, name: label, price });
+        entries.push({ kind: p.kind, ref: p.ref, price, createdBy: user._id });
+      }
+    }
+
+    const total = round2(lines.reduce((sum, l) => sum + l.price, 0));
+    const { spec: saved, result: itemId } = await mutateSpec(spec, (s) => {
+      s.items.push({ name, category: "bundle", amount: 1, price: total, date: new Date(), analyses: lines, entries });
+      return s.items[s.items.length - 1]!._id;
+    });
+    return { specification: saved, itemId, total, lines };
+  } catch (err) {
+    for (const step of undo.reverse()) {
+      try {
+        await step();
+      } catch (undoErr) {
+        console.error("addBundleCharge undo failed:", undoErr);
+      }
+    }
+    throw err;
+  }
+}
+
 // Uklanja stavku i poništava sve što je ona izazvala. Stavka se PRVO uklanja iz
 // specifikacije (sa proverom verzije), pa se tek onda vraća stanje — tako dva
 // istovremena brisanja iste stavke ne mogu da vrate stanje dva puta.
@@ -425,6 +497,18 @@ export async function removeSpecItem(specId: Id, itemId: Id) {
   const kind = removed.category === "medicine" ? KINDS.medicine : removed.category === "articles" ? KINDS.article : null;
   const usedIds = entries.map((e) => e.usedRecord).filter(Boolean);
   let fullyReverted = removed.category === "extra" || removed.category === "care" || removed.category === "physio";
+
+  // Kombinacija stavki: svaki deo se vraća za sebe
+  if (removed.category === "bundle") {
+    const usedCombinations: unknown[] = [];
+    for (const e of entries) {
+      const partKind = e.kind === "medicine" ? KINDS.medicine : e.kind === "article" ? KINDS.article : null;
+      if (partKind && e.ref) await revertConsumption(partKind, e.ref, saved.patientId, e.usedRecord, e.homeAmount || 0, e.familyAmount || 0);
+      else if (e.kind === "combination" && e.usedRecord) usedCombinations.push(e.usedRecord);
+    }
+    if (usedCombinations.length) await UsedCombinations.deleteMany({ _id: { $in: usedCombinations } });
+    fullyReverted = true;
+  }
 
   const refId = kind ? removed[kind.ref] : null;
   if (kind && refId && entries.length > 0) {
@@ -467,6 +551,7 @@ export async function setSpecItemAmount(specId: Id, itemId: Id, amountInput: unk
   if (!spec) throw httpError(404, "Specifikacija nije pronađena.");
   const item = spec.items.id(itemId);
   if (!item) throw httpError(404, "Stavka nije pronađena.");
+  if (item.category === "bundle") throw httpError(400, "Kombinacija stavki se ne menja. Obrišite je i dodajte ponovo.");
 
   const current = roundQty(item.amount || 0);
   const delta = roundQty(amount - current);
