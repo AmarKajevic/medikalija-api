@@ -5,12 +5,13 @@ import mongoose from "mongoose";
 import Patient from "../models/Patient.js";
 import User from "../models/User.js";
 import AuditLog from "../models/AuditLog.js";
+import SocialNote from "../models/SocialNote.js";
 import GlobalSetting from "../models/GlobalSetting.js";
 import SocialProfile, { APPLICANT_KINDS, DISCHARGE_REASONS, OBLIGOR_SOURCES, LEGAL_CAPACITY, MARITAL_STATUS, PAYER_OPTIONS, PENSION_TYPES, PLACEMENT_BASIS, ROOM_TYPES, SEX, USER_CATEGORIES } from "../models/SocialProfile.js";
 import SocialDocument, { DOC_SECTIONS, DOC_TYPES, LEGACY_SECTIONS, type DocType } from "../models/SocialDocument.js";
 import { SCALE_ITEMS, SCALE_MAX, SCALE_MIN, SCALE_VERSION, currentScale, scaleSummary } from "../services/social/supportScale.js";
 import { isManagerRole } from "../middleware/requireRole.js";
-import { addDays, normalizeStoredDay, parseCalendarDay } from "../utils/dateUtils.js";
+import { addDays, calendarDayInZone, normalizeStoredDay, parseCalendarDay } from "../utils/dateUtils.js";
 import { errorMessage, httpError, statusOf } from "../utils/errors.js";
 import { param } from "../utils/http.js";
 import { isValidJmbg, jmbgInfo } from "../services/social/jmbg.js";
@@ -560,8 +561,10 @@ export const deleteDocument = async (req: Request, res: Response) => {
 /** Rokovi po Pravilniku: procena 10 dana od prijema (čl. 13), plan 10 dana od procene (čl. 16), pregled plana najkasnije za 12 meseci (čl. 17). */
 export const PROCENA_DAYS = 10;
 export const PLAN_DAYS = 10;
+/** List praćenja: bar jedan upis (beleška) mesečno; rok je 30 dana od poslednjeg upisa, odnosno od prijema */
+export const TRACKING_DAYS = 30;
 
-type Deadline = { patient: { _id: string; name: string; lastName: string }; kind: "assessment" | "plan" | "review"; due: Date; basis: string };
+type Deadline = { patient: { _id: string; name: string; lastName: string }; kind: "assessment" | "plan" | "review" | "tracking"; due: Date; basis: string };
 
 const addMonths = (d: Date, m: number) => {
   const r = new Date(d);
@@ -577,6 +580,12 @@ export const listDeadlines = async (_req: Request, res: Response) => {
       .select("patient type date nextReview")
       .sort({ date: 1 })
       .lean();
+    // Poslednji upis u list praćenja (beleška) po korisniku
+    const lastNotes = await SocialNote.aggregate<{ _id: mongoose.Types.ObjectId; dates: Date[] }>([
+      { $match: { patient: { $in: patients.map((p) => p._id) } } },
+      { $group: { _id: "$patient", dates: { $push: "$date" } } },
+    ]);
+    const notesBy = new Map(lastNotes.map((n) => [String(n._id), n.dates]));
     const byPatient = new Map<string, typeof docs>();
     for (const d of docs) {
       const k = String(d.patient);
@@ -589,6 +598,10 @@ export const listDeadlines = async (_req: Request, res: Response) => {
       const from = currentStayFrom(p);
       const list = (byPatient.get(String(p._id)) ?? []).filter((d) => !from || new Date(d.date) >= from);
       const patient = { _id: String(p._id), name: p.name, lastName: p.lastName };
+      // List praćenja: od poslednjeg upisa u tekućem boravku, inače od prijema
+      const stayStart = from ?? new Date(p.admissionDate);
+      const last = (notesBy.get(String(p._id)) ?? []).map((d) => new Date(d)).filter((d) => d >= stayStart).sort((a, b) => b.getTime() - a.getTime())[0];
+      deadlines.push({ patient, kind: "tracking", due: addDays((last ? calendarDayInZone(last) : normalizeStoredDay(stayStart)) ?? stayStart, TRACKING_DAYS), basis: last ? "30 dana od poslednjeg upisa" : "30 dana od prijema" });
       const assessments = list.filter((d) => d.type === "assessment" || d.type === "reassessment");
       const lastAssessment = assessments[assessments.length - 1];
       if (!lastAssessment) {

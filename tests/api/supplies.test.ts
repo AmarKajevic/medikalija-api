@@ -186,3 +186,26 @@ describe("mesečne usluge (svakog meseca dok se ne obustavi)", () => {
     assert.equal(facts.physio[0].name, "Dve nedeljno");
   });
 });
+
+describe("dodatna fizikalna po broju puta nedeljno", () => {
+  test("bez opcije: upisuje se kao „2 puta nedeljno”, samo evidencija; neispravan broj se odbija", async () => {
+    const res = await as(social).post("/api/supplies/entries", { kind: "physio", patientId, optionId: "", timesPerWeek: 2, date: "2026-12-01" });
+    assert.equal(res.status, 201, res.body.message);
+    assert.equal(res.body.entry.name, "2 puta nedeljno");
+    assert.equal(res.body.entry.status, "logged");
+    assert.equal((await as(social).post("/api/supplies/entries", { kind: "physio", patientId, timesPerWeek: 1 })).body.entry.name, "1 put nedeljno");
+    assert.equal((await as(social).post("/api/supplies/entries", { kind: "physio", patientId, timesPerWeek: 0 })).status, 400);
+    assert.equal((await as(social).post("/api/supplies/entries", { kind: "physio", patientId, timesPerWeek: 2.5 })).status, 400);
+    // Perionica i dalje traži paket
+    assert.equal((await as(social).post("/api/supplies/entries", { kind: "laundry", patientId, timesPerWeek: 2, provider: "home" })).status, 400);
+    assert.equal((await specItems()).length, 0);
+  });
+});
+
+describe("lista korisnika", () => {
+  test("broj dosijea iz socijalnog kartona", async () => {
+    await SocialProfile.create({ patient: patientId, dossierNumber: "SR-2026/087" });
+    const list = (await as(social).get("/api/patient")).body.patients as Array<{ _id: string; dossierNumber: string }>;
+    assert.equal(list.find((p) => p._id === patientId)?.dossierNumber, "SR-2026/087");
+  });
+});
