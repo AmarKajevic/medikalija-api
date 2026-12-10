@@ -72,7 +72,7 @@ export const MERGE_FIELDS: MergeFieldDef[] = [
   F("Ugovor", "obveznik_lk", "Broj lične karte obveznika"),
   F("Ugovor", "obveznik_telefon", "Telefon obveznika"),
   F("Ugovor", "obveznik_email", "E-pošta obveznika"),
-  F("Prijem", "placa_smestaj_tekst", "Ko snosi troškove (kako piše u zahtevu)"),
+  F("Prijem", "placa_smestaj_tekst", "Ko snosi troškove smeštaja (iz „Ko plaća smeštaj”)"),
   F("Prijem", "cena_eur", "Cena smeštaja (EUR)"),
   F("Prijem", "datum_otpusta", "Datum prestanka smeštaja"),
   F("Korisnik", "lbo", "LBO / broj zdravstvene kartice"),
@@ -344,7 +344,8 @@ export async function buildMergeData(patientId: string, author?: { name: string;
     prezime_pre_braka: p.maidenName ?? "",
     otac: p.fatherName ?? "",
     majka: join(p.motherName, p.motherMaidenName ? `rođ. ${p.motherMaidenName}` : ""),
-    bracni_drug: join(spouse?.name, spouse?.maidenName ? `rođ. ${spouse.maidenName}` : "", spouse?.address),
+    // Neoženjen/neudata, razveden i udovac/udovica nemaju bračnog druga
+    bracni_drug: ["single", "divorced", "widowed"].includes(p.maritalStatus ?? "") ? "" : join(spouse?.name, spouse?.maidenName ? `rođ. ${spouse.maidenName}` : "", spouse?.address),
     nacionalnost: p.nationality ?? "",
     veroispovest: p.religion ?? "",
     socijalni_status: LABELS.socialStatus![p.pensionType ?? ""] ?? p.socialStatus ?? "",
@@ -390,7 +391,8 @@ export async function buildMergeData(patientId: string, author?: { name: string;
     obveznik_email: obligor?.email ?? "",
     obveznik_telefon: obligor?.phone ?? "",
     obveznik_viber: obligor?.viber ?? "",
-    placa_smestaj_tekst: p.payerNote || (LABELS.payer![p.payer ?? ""] ?? (p.payer ?? "")),
+    // Jedno pitanje: "Ko plaća smeštaj" (stari slobodan tekst samo ako izbor nije unet)
+    placa_smestaj_tekst: (LABELS.payer![p.payer ?? ""] ?? (p.payer ?? "")) || (p.payerNote ?? ""),
     poslovna_sposobnost_tekst: join(LABELS.legal![p.legalCapacity ?? ""], g?.authority, g?.decisionNumber ? `br. ${g.decisionNumber}` : "", fmtDay(g?.decisionDate)),
     // Obrazac 4, III.6: "Prezime, ime i adresa staraoca"
     staratelj_tekst: join(g?.name, g?.address, g?.phone),
