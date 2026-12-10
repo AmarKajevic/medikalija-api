@@ -303,6 +303,14 @@ describe("Word šabloni", () => {
     assert.equal(data.fields.socijalni_radnik, `${social.name} ${social.lastName}`, "ko pravi dokument");
     assert.deepEqual(data.lists.ciljevi[0], { rb: "1", oblast: "Adaptacija", cilj: "Oseća se sigurno", ishod: "", aktivnosti: "", odgovorni: "", rok: "" });
     assert.deepEqual(data.lists.beleske, [{ beleska_datum: "14.03.2026.", beleska_naslov: "Prijem", beleska: "Prijem korisnika u pratnji sina.", beleska_tekst: "Prijem: Prijem korisnika u pratnji sina." }]);
+    // Udovac nema bračnog druga u dokumentima; ko snosi troškove = "Ko plaća smeštaj"
+    await as(social).patch(profileUrl(), { profile: { spouse: { name: "Ana Petrović", address: "Beograd" }, payer: "svojom penzijom + sin", payerNote: "stari tekst" } });
+    const widowed = (await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields;
+    assert.equal(widowed.bracni_drug, "");
+    assert.equal(widowed.placa_smestaj_tekst, "svojom penzijom + sin");
+    await as(social).patch(profileUrl(), { profile: { maritalStatus: "married" } });
+    assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.bracni_drug, "Ana Petrović, Beograd");
+
     // Socijalni status: izbor iz liste (ranije "Penzija") ide u sve dokumente; stari tekst ostaje rezerva
     await as(social).patch(profileUrl(), { profile: { socialStatus: "stari tekst" } });
     assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.socijalni_status, "stari tekst");
