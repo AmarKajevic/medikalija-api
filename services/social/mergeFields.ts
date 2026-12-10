@@ -3,7 +3,7 @@
 // u svakom šablonu koji koristi to polje. Nazivi su bez kvačica da se lako kucaju u Wordu.
 import Patient from "../../models/Patient.js";
 import { currentStayFrom } from "../patientStay.js";
-import SocialProfile from "../../models/SocialProfile.js";
+import SocialProfile, { applicantIsSelf } from "../../models/SocialProfile.js";
 import SocialDocument from "../../models/SocialDocument.js";
 import SocialNote from "../../models/SocialNote.js";
 import GlobalSetting, { DEFAULT_FACILITY } from "../../models/GlobalSetting.js";
@@ -157,6 +157,16 @@ const LABELS: Record<string, Record<string, string>> = {
   placement: { contract: "ugovor", csr: "rešenje centra za socijalni rad" },
   payer: { resident: "svojom penzijom", family: "porodica", csr: "CSR / opština", mixed: "više platilaca", other: "drugo" },
   pension: { old_age: "starosna", family: "porodična", disability: "invalidska", foreign: "inostrana", none: "bez penzije", other: "drugo" },
+  // Socijalni status (isto polje kao penzija, sa još dve opcije); "drugo" → stari slobodan tekst
+  socialStatus: {
+    old_age: "penzioner (starosna penzija)",
+    family: "penzioner (porodična penzija)",
+    disability: "penzioner (invalidska penzija)",
+    foreign: "penzioner (inostrana penzija)",
+    none: "bez penzije",
+    employed: "u radnom odnosu",
+    unemployed: "nezaposleno lice",
+  },
   level: { "1": "I stepen", "2": "II stepen", "3": "III stepen", "4": "IV stepen" },
 };
 
@@ -302,7 +312,7 @@ export async function buildMergeData(patientId: string, author?: { name: string;
 
   // ── Obrasci postupka smeštaja ──
   const a = p.applicant ?? ({} as NonNullable<typeof p.applicant>);
-  const self = a.kind === "self";
+  const self = applicantIsSelf(a.kind);
   const parent = p.parentName ?? "";
   const docSections = (doc: { sections?: unknown } | null | undefined) => (doc?.sections ?? {}) as Record<string, string>;
   const sectionFields = (prefix: string, doc: { sections?: unknown } | null | undefined) =>
@@ -318,7 +328,7 @@ export async function buildMergeData(patientId: string, author?: { name: string;
       ? null
       : o?.source === "other"
         ? { name: o.name ?? "", address: o.address ?? "", jmbg: o.jmbg ?? "", lk: o.idCardNumber ?? "", email: o.email ?? "", phone: o.phone ?? "", viber: o.messenger ?? "" }
-        : !self && a.kind
+        : (!self && a.kind) || (a.kind === "self_relative" && a.name)
           ? { name: a.name ?? "", address: a.address ?? "", jmbg: a.jmbg ?? "", lk: a.idCardNumber ?? "", email: a.email ?? "", phone: a.phone ?? "", viber: a.messenger ?? "" }
           : null;
   const contract = p.contract;
@@ -337,7 +347,7 @@ export async function buildMergeData(patientId: string, author?: { name: string;
     bracni_drug: join(spouse?.name, spouse?.maidenName ? `rođ. ${spouse.maidenName}` : "", spouse?.address),
     nacionalnost: p.nationality ?? "",
     veroispovest: p.religion ?? "",
-    socijalni_status: p.socialStatus ?? "",
+    socijalni_status: LABELS.socialStatus![p.pensionType ?? ""] ?? p.socialStatus ?? "",
     osiguranje_osnov: p.insuranceBasis ?? "",
     imovina: p.property ?? "",
     telefon: p.phone ?? "",

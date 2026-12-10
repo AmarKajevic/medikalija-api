@@ -43,7 +43,12 @@ export interface NewSupplyEntry {
   note?: unknown;
   /** Naplaćuje se svakog meseca (perioda) dok se ne obustavi */
   recurring?: unknown;
+  /** Dodatna fizikalna bez opcije: koliko puta nedeljno (upisuje se kao "2 puta nedeljno") */
+  timesPerWeek?: unknown;
 }
+
+/** "1 put nedeljno", "2 puta nedeljno" */
+export const weeklyText = (n: number) => `${n} ${n === 1 ? "put" : "puta"} nedeljno`;
 
 export async function createSupplyEntry(input: NewSupplyEntry, user: Actor) {
   const kind = parseKind(input.kind);
@@ -51,10 +56,16 @@ export async function createSupplyEntry(input: NewSupplyEntry, user: Actor) {
   const patient = await Patient.findById(input.patientId).select("name lastName dischargeDate").lean<{ _id: mongoose.Types.ObjectId; name: string; lastName: string; dischargeDate?: Date | null }>();
   if (!patient) throw httpError(404, "Korisnik nije pronađen.");
   if (patient.dischargeDate) throw httpError(400, "Korisnik je otpušten.");
-  if (!mongoose.isValidObjectId(input.optionId)) throw httpError(400, "Izaberite opciju.");
-  const option = await SupplyOption.findOne({ _id: input.optionId, kind, active: true }).lean();
-  if (!option) throw httpError(404, "Opcija nije pronađena.");
-  const amount = input.amount === undefined || input.amount === "" ? 1 : round2(input.amount);
+  // Dodatna fizikalna može i bez opcije: samo broj puta nedeljno (unos novog korisnika, karton)
+  const weekly = kind === "physio" && (input.optionId === undefined || input.optionId === "" || input.optionId === null) ? Number(input.timesPerWeek) : null;
+  if (weekly !== null && !(Number.isInteger(weekly) && weekly >= 1 && weekly <= 21)) throw httpError(400, "Upišite koliko puta nedeljno (1–21).");
+  let option: { _id: mongoose.Types.ObjectId; name: string; priceRSD: number } | null = null;
+  if (weekly === null) {
+    if (!mongoose.isValidObjectId(input.optionId)) throw httpError(400, "Izaberite opciju.");
+    option = await SupplyOption.findOne({ _id: input.optionId, kind, active: true }).lean();
+    if (!option) throw httpError(404, "Opcija nije pronađena.");
+  }
+  const amount = weekly !== null ? 1 : input.amount === undefined || input.amount === "" ? 1 : round2(input.amount);
   if (!(amount > 0) || amount > 1000) throw httpError(400, "Količina mora biti veća od nule.");
   if (kind !== "physio" && (typeof input.provider !== "string" || !(SUPPLY_PROVIDERS as readonly string[]).includes(input.provider))) throw httpError(400, "Izaberite od koga je.");
   // Dodatna fizikalna terapija: samo evidencija (koliko je dodeljeno), ne naplaćuje se
@@ -69,9 +80,9 @@ export async function createSupplyEntry(input: NewSupplyEntry, user: Actor) {
   const entry = await SupplyEntry.create({
     kind,
     patient: patient._id,
-    option: option._id,
-    name: option.name,
-    unitPriceRSD: option.priceRSD,
+    option: option?._id ?? null,
+    name: option ? option.name : weeklyText(weekly!),
+    unitPriceRSD: option?.priceRSD ?? 0,
     amount,
     provider,
     providerName: text(input.providerName, 120),
@@ -89,7 +100,7 @@ export async function createSupplyEntry(input: NewSupplyEntry, user: Actor) {
     const res = await acceptSupplyEntry(entry._id, user);
     return { entry: res.entry, message: res.message };
   }
-  await notifyManagers("specification", `${SUPPLY_KIND_LABEL[kind]}: „${option.name}” za ${patient.name} ${patient.lastName} čeka odobrenje.`);
+  await notifyManagers("specification", `${SUPPLY_KIND_LABEL[kind]}: „${entry.name}” za ${patient.name} ${patient.lastName} čeka odobrenje.`);
   return { entry, message: "Poslato upravi na odobrenje." };
 }
 

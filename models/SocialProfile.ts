@@ -26,9 +26,13 @@ export const PAYER_OPTIONS = [
   "srodnik + CSR / opština",
   "staratelj + CSR / opština",
 ] as const;
-export const PENSION_TYPES = ["", "old_age", "family", "disability", "foreign", "none", "other"] as const;
-/** Ko podnosi zahtev i potpisuje izjave/ugovor: sam korisnik ili srodnik / staratelj / drugo lice */
-export const APPLICANT_KINDS = ["", "self", "relative", "guardian", "other"] as const;
+/** Socijalni status (ranije "Penzija"): vrsta penzije, u radnom odnosu ili nezaposleno lice */
+export const PENSION_TYPES = ["", "old_age", "family", "disability", "foreign", "none", "employed", "unemployed", "other"] as const;
+/** Ko podnosi zahtev i potpisuje izjave/ugovor: sam korisnik (i "u dogovoru sa srodnikom") ili
+ *  srodnik (i "u dogovoru sa korisnikom") / staratelj / drugo lice */
+export const APPLICANT_KINDS = ["", "self", "self_relative", "relative", "relative_self", "guardian", "other"] as const;
+/** Zahtev podnosi sam korisnik (dokumenta koriste njegove podatke) */
+export const applicantIsSelf = (kind?: string | null) => kind === "self" || kind === "self_relative";
 /** Obveznik ugovora: "" = isti kao podnosilac zahteva, "other" = drugo lice, "none" = nema (korisnik sam) */
 export const OBLIGOR_SOURCES = ["", "other", "none"] as const;
 /** Ugovor čl. 2: kategorija sobe */

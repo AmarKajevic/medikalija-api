@@ -221,7 +221,22 @@ describe("procene i individualni plan", () => {
 
 describe("rokovi", () => {
   test("procena 10 dana od prijema → plan 10 dana od procene → pregled po roku iz plana", async () => {
-    const deadline = async () => (await as(social).get("/api/social/deadlines")).body.deadlines.find((d: { patient: { _id: string } }) => d.patient._id === String(patient._id));
+    const all = async () => (await as(social).get("/api/social/deadlines")).body.deadlines.filter((d: { patient: { _id: string } }) => d.patient._id === String(patient._id));
+    const deadline = async () => (await all()).find((d: { kind: string }) => d.kind !== "tracking");
+    const tracking = async () => (await all()).find((d: { kind: string }) => d.kind === "tracking");
+    // List praćenja: mesečno — 30 dana od prijema, posle upisa 30 dana od poslednjeg upisa
+    let t = await tracking();
+    assert.equal(t.due.slice(0, 10), new Date(new Date(patient.admissionDate).getTime() + 30 * DAY_MS).toISOString().slice(0, 10));
+    assert.equal(t.basis, "30 dana od prijema");
+    // Upis pre prijema se ne računa; upis posle prijema pomera rok
+    await SocialNote.create({ patient: patient._id, author: social._id, date: new Date(new Date(patient.admissionDate).getTime() - 5 * DAY_MS), title: "Pre prijema", text: "Razgovor sa porodicom." });
+    assert.equal((await tracking()).basis, "30 dana od prijema");
+    const noteDay = new Date(new Date(patient.admissionDate).getTime() + DAY_MS);
+    await SocialNote.create({ patient: patient._id, author: social._id, date: new Date(`${noteDay.toISOString().slice(0, 10)}T12:00:00Z`), title: "Razgovor", text: "Razgovor sa korisnikom." });
+    t = await tracking();
+    assert.equal(t.due.slice(0, 10), new Date(noteDay.getTime() + 30 * DAY_MS).toISOString().slice(0, 10));
+    assert.equal(t.basis, "30 dana od poslednjeg upisa");
+
     let d = await deadline();
     assert.equal(d.kind, "assessment");
     assert.equal(new Date(d.due).getTime(), new Date(patient.admissionDate).getTime() + 10 * DAY_MS);
@@ -239,6 +254,7 @@ describe("rokovi", () => {
     assert.equal(d.due.slice(0, 10), "2027-05-12");
     await Patient.updateOne({ _id: patient._id }, { dischargeDate: new Date() });
     assert.equal(await deadline(), undefined, "otpušten korisnik nema rokove");
+    assert.equal(await tracking(), undefined);
   });
 });
 
@@ -287,6 +303,22 @@ describe("Word šabloni", () => {
     assert.equal(data.fields.socijalni_radnik, `${social.name} ${social.lastName}`, "ko pravi dokument");
     assert.deepEqual(data.lists.ciljevi[0], { rb: "1", oblast: "Adaptacija", cilj: "Oseća se sigurno", ishod: "", aktivnosti: "", odgovorni: "", rok: "" });
     assert.deepEqual(data.lists.beleske, [{ beleska_datum: "14.03.2026.", beleska_naslov: "Prijem", beleska: "Prijem korisnika u pratnji sina.", beleska_tekst: "Prijem: Prijem korisnika u pratnji sina." }]);
+    // Socijalni status: izbor iz liste (ranije "Penzija") ide u sve dokumente; stari tekst ostaje rezerva
+    await as(social).patch(profileUrl(), { profile: { socialStatus: "stari tekst" } });
+    assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.socijalni_status, "stari tekst");
+    await as(social).patch(profileUrl(), { profile: { pensionType: "unemployed" } });
+    assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.socijalni_status, "nezaposleno lice");
+    await as(social).patch(profileUrl(), { profile: { pensionType: "employed" } });
+    assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.socijalni_status, "u radnom odnosu");
+    // Korisnik u dogovoru sa srodnikom: podnosilac je korisnik, srodnik je obveznik ugovora
+    await as(social).patch(profileUrl(), { profile: { applicant: { kind: "self_relative", name: "Marko Petrović", relation: "sin" } } });
+    const agreed = (await as(social).get(`/api/social/merge-data/${patient._id}`)).body;
+    assert.equal(agreed.fields.podnosilac_ime, "Petar");
+    assert.equal(agreed.fields.podnosilac_jmbg, PETAR_JMBG);
+    assert.equal(agreed.fields.obveznik, "Marko Petrović");
+    assert.equal((await as(social).patch(profileUrl(), { profile: { applicant: { kind: "relative_self", name: "Marko Petrović" } } })).status, 200);
+    assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.podnosilac_ime, "Marko");
+
     // Svaka katalogizovana vrednost postoji u podacima (nema polja bez izvora)
     for (const f of fields.fields as Array<{ key: string }>) assert.ok(f.key in data.fields, f.key);
   });
