@@ -49,13 +49,14 @@ describe("katalog usluga nege", () => {
     assert.equal(all.body.tasks.length, 2);
   });
 
-  test("korišćena usluga se arhivira umesto brisanja", async () => {
+  test("i korišćena usluga se briše; upisana nega ostaje sa nazivom", async () => {
     const task = await CareTask.create({ name: "Kupanje" });
     await submit(nurse, [{ type: "care", itemId: String(task._id) }]);
     const res = await request(app).delete(`/api/care-tasks/${task._id}`).set(authHeader(admin));
-    assert.equal(res.body.archived, true);
-    assert.equal(must(await CareTask.findById(task._id)).active, false);
-    assert.equal((await submit(nurse, [{ type: "care", itemId: String(task._id) }])).status, 400, "arhivirana se ne nudi");
+    assert.equal(res.status, 200);
+    assert.equal(await CareTask.findById(task._id), null, "obrisana, ne arhivirana");
+    assert.equal(must(await NurseEntry.findOne({ careTask: task._id })).name, "Kupanje", "istorija nege ostaje");
+    assert.equal((await submit(nurse, [{ type: "care", itemId: String(task._id) }])).status, 404, "obrisana se ne nudi");
   });
 });
 

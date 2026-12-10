@@ -2,7 +2,6 @@ import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import CareTask from "../models/CareTask.js";
 import Article from "../models/Articles.js";
-import NurseEntry from "../models/NurseEntry.js";
 import { isManagerRole } from "../middleware/requireRole.js";
 import { errorMessage, httpError, statusOf } from "../utils/errors.js";
 import { param } from "../utils/http.js";
@@ -83,19 +82,13 @@ export const updateTask = async (req: Request, res: Response) => {
   }
 };
 
-// Usluga koja je već korišćena se arhivira (istorija nege je zadržava), ostale se brišu
+// Brisanje usluge iz šablona. Istorija nege ostaje: unos sestre pamti naziv usluge u trenutku unosa.
 export const deleteTask = async (req: Request, res: Response) => {
   try {
     const id = param(req, "id");
-    const used = await NurseEntry.exists({ careTask: id });
-    if (used) {
-      const task = await CareTask.findByIdAndUpdate(id, { $set: { active: false } }, { new: true });
-      if (!task) return res.status(404).json({ success: false, message: "Usluga nije pronađena." });
-      return res.json({ success: true, archived: true, message: "Usluga je korišćena, pa je arhivirana (više se ne nudi sestrama)." });
-    }
     const deleted = await CareTask.findByIdAndDelete(id);
     if (!deleted) return res.status(404).json({ success: false, message: "Usluga nije pronađena." });
-    res.json({ success: true, archived: false, message: "Usluga je obrisana." });
+    res.json({ success: true, message: "Usluga je obrisana." });
   } catch (err) {
     fail(res, err);
   }

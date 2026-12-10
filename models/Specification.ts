@@ -36,6 +36,10 @@ const specificationSchema = new mongoose.Schema({
       // (pre ovog polja) ga nemaju — njihovo brisanje samo uklanja trošak.
       entries: [
         {
+          // Samo za kombinaciju stavki (category "bundle"): šta je ovaj deo (medicine, article,
+          // combination, professional, extra) i na šta se odnosi — da se brisanjem vrati stanje
+          kind: { type: String, default: undefined },
+          ref: { type: mongoose.Schema.Types.ObjectId, default: undefined },
           usedRecord: { type: mongoose.Schema.Types.ObjectId },
           homeAmount: { type: Number, default: 0 },
           familyAmount: { type: Number, default: 0 },

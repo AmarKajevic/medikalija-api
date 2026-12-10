@@ -14,6 +14,7 @@ export const DEFAULT_FACILITY = {
   phone: "",
   email: "",
   website: "",
+  bankName: "",
   bankAccount: "",
   logo: "",
 } as const;

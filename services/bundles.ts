@@ -1,7 +1,7 @@
 // Kombinacije stavki (models/ItemBundle.ts): izbor stavki za admina i dodavanje u specifikaciju.
 // Pre bilo kakve promene proverava se da sve stavke postoje i da ima dovoljno lekova i materijala
-// (porodično stanje + stanje doma) — ako nečega nema, ništa se ne dodaje. Zatim se svaka stavka
-// dodaje postojećim funkcijama (services/specificationCharges.ts), kao da je uneta ručno.
+// (porodično stanje + stanje doma) — ako nečega nema, ništa se ne dodaje. Kombinacija ide u
+// specifikaciju kao jedna stavka sa delovima spojenim „+” (addBundleCharge), kao kombinacija analiza.
 import mongoose, { type HydratedDocument } from "mongoose";
 import type { UserAttrs } from "../models/User.js";
 import ItemBundle, { BUNDLE_KINDS, type BundleKind } from "../models/ItemBundle.js";
@@ -12,10 +12,9 @@ import PatientArticle from "../models/PatientArticle.js";
 import Combination from "../models/Combination.js";
 import ProfessionalService from "../models/ProfessionalService.js";
 import ExtraCost from "../models/ExtraCost.js";
-import Specification from "../models/Specification.js";
 import { httpError } from "../utils/errors.js";
 import { resolveTargetSpecification } from "./getOrCreateActiveSpecification.js";
-import { addCombinationCharge, addExtraCharge, addServiceCharge, consumeForPatient, round2, roundQty } from "./specificationCharges.js";
+import { addBundleCharge, round2, roundQty, type BundlePart } from "./specificationCharges.js";
 
 type Actor = HydratedDocument<UserAttrs>;
 
@@ -135,44 +134,31 @@ export async function chargeBundle(bundleId: unknown, input: { patientId: unknow
   }
   if (short.length) throw httpError(400, `Nema dovoljno na stanju: ${short.join("; ")}. Ništa nije dodato.`);
 
-  // 3) Dodavanje, stavku po stavku
-  const added: string[] = [];
-  const target = { specificationId: spec._id };
-  const fresh = async () => {
-    const s = await Specification.findById(spec._id);
-    if (!s) throw httpError(404, "Specifikacija nije pronađena.");
-    return s;
-  };
+  // 3) Jedna stavka u specifikaciji: „Naziv kombinacije — A + B × 2 + C”
+  const parts: BundlePart[] = [];
   for (const it of bundle.items) {
-    try {
-      if (it.kind === "medicine" || it.kind === "article") {
-        await consumeForPatient(it.kind, { patientId, itemId: it.ref, amount: it.amount, user, ...target });
-      } else if (it.kind === "analysis") {
-        const combination = await Combination.findById(it.ref).populate<{ analyses: Array<{ _id: mongoose.Types.ObjectId; name: string; price?: number | null }> }>("analyses", "name price");
-        if (!combination) throw httpError(404, "Analize nisu pronađene.");
-        for (let i = 0; i < it.amount; i++) await addCombinationCharge({ patientId, combination, user, ...target });
-      } else if (it.kind === "professional") {
-        const service = await ProfessionalService.findById(it.ref).lean();
-        if (!service) throw httpError(404, "Usluga nije pronađena.");
-        await addServiceCharge(await fresh(), { name: service.name, times: it.amount, unitPrice: service.priceRSD, createdBy: user._id, category: "professional" });
-      } else {
-        const cost = await ExtraCost.findById(it.ref).lean();
-        if (!cost) throw httpError(404, "Trošak nije pronađen.");
-        const label = it.amount === 1 ? cost.name : `${cost.name} × ${fmt(it.amount)}`;
-        await addExtraCharge(await fresh(), { label, amount: round2(cost.priceRSD * it.amount), user });
-      }
-      added.push(it.amount === 1 ? it.name : `${it.name} × ${fmt(it.amount)}`);
-    } catch (err) {
-      // Retko (npr. neko je istovremeno potrošio isti lek): ostalo se ne dodaje, kaže se šta jeste
-      const rest = bundle.items.slice(bundle.items.indexOf(it)).map((x) => x.name);
-      const reason = (err as Error).message || "greška";
-      return {
-        specification: await fresh(),
-        added,
-        partial: true,
-        message: `${added.length ? `Dodato: ${added.join(", ")}. ` : ""}Nije dodato: ${rest.join(", ")} (${reason}). Ostatak dodajte ručno.`,
-      };
+    const base = { ref: it.ref as mongoose.Types.ObjectId, name: it.name, amount: it.amount };
+    if (it.kind === "medicine" || it.kind === "article") {
+      parts.push({ kind: it.kind, ...base });
+    } else if (it.kind === "analysis") {
+      const combination = await Combination.findById(it.ref).populate<{ analyses: Array<{ _id: mongoose.Types.ObjectId; name: string; price?: number | null }> }>("analyses", "name price");
+      if (!combination) throw httpError(404, "Analize nisu pronađene.");
+      parts.push({ kind: "analysis", ...base, name: combination.name, analyses: combination.analyses });
+    } else if (it.kind === "professional") {
+      const service = await ProfessionalService.findById(it.ref).lean();
+      if (!service) throw httpError(404, "Usluga nije pronađena.");
+      parts.push({ kind: "professional", ...base, name: service.name, unitPrice: Number(service.priceRSD) || 0 });
+    } else {
+      const cost = await ExtraCost.findById(it.ref).lean();
+      if (!cost) throw httpError(404, "Trošak nije pronađen.");
+      parts.push({ kind: "extra", ...base, name: cost.name, unitPrice: Number(cost.priceRSD) || 0 });
     }
   }
-  return { specification: await fresh(), added, partial: false, message: `Kombinacija „${bundle.name}” je dodata u specifikaciju.` };
+  const { specification, lines } = await addBundleCharge({ patientId, specificationId: spec._id, name: bundle.name, parts, user });
+  return {
+    specification,
+    added: lines.map((l) => l.name),
+    partial: false,
+    message: `Kombinacija „${bundle.name}” je dodata u specifikaciju.`,
+  };
 }

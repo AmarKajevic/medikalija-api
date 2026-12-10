@@ -601,7 +601,7 @@ export const listDeadlines = async (_req: Request, res: Response) => {
       // List praćenja: od poslednjeg upisa u tekućem boravku, inače od prijema
       const stayStart = from ?? new Date(p.admissionDate);
       const last = (notesBy.get(String(p._id)) ?? []).map((d) => new Date(d)).filter((d) => d >= stayStart).sort((a, b) => b.getTime() - a.getTime())[0];
-      deadlines.push({ patient, kind: "tracking", due: addDays((last ? calendarDayInZone(last) : normalizeStoredDay(stayStart)) ?? stayStart, TRACKING_DAYS), basis: last ? "30 dana od poslednjeg upisa" : "30 dana od prijema" });
+      deadlines.push({ patient, kind: "tracking", due: addDays((last ? calendarDayInZone(last) : null) ?? stayStart, TRACKING_DAYS), basis: last ? "30 dana od poslednjeg upisa" : "30 dana od prijema" });
       const assessments = list.filter((d) => d.type === "assessment" || d.type === "reassessment");
       const lastAssessment = assessments[assessments.length - 1];
       if (!lastAssessment) {

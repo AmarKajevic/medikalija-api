@@ -13,6 +13,8 @@ import ProfessionalService from "../../models/ProfessionalService.js";
 import ExtraCost from "../../models/ExtraCost.js";
 import Specification from "../../models/Specification.js";
 import AuditLog from "../../models/AuditLog.js";
+import UsedCombinations from "../../models/UsedCombinations.js";
+import UsedMedicine from "../../models/UsedMedicine.js";
 import { authHeader, createPatient, createUser, useTestDatabase, type UserDoc } from "../helpers/setup.js";
 
 useTestDatabase();
@@ -42,6 +44,7 @@ const as = (user: UserDoc) => ({
   get: (url: string) => request(app).get(url).set(authHeader(user)),
   post: (url: string, body: object = {}) => request(app).post(url).set(authHeader(user)).send(body),
   put: (url: string, body: object) => request(app).put(url).set(authHeader(user)).send(body),
+  patch: (url: string, body: object) => request(app).patch(url).set(authHeader(user)).send(body),
   del: (url: string) => request(app).delete(url).set(authHeader(user)),
 });
 
@@ -84,7 +87,7 @@ describe("kombinacije stavki", () => {
     assert.equal(upd.body.bundle.items[0].name, "Brufen", "naziv stavke se pamti");
   });
 
-  test("dodavanje u specifikaciju: svaka stavka posebno, porodično stanje prvo, stanje doma se skida", async () => {
+  test("dodavanje u specifikaciju: jedna stavka „A + B”, porodično stanje prvo; brisanje vraća stanje", async () => {
     const id = await createBundle();
     await PatientMedicine.create({ patient: patientId, medicine: ids.med, quantity: 1 });
     const res = await as(mainNurse).post(`/api/bundles/${id}/charge`, { patientId });
@@ -92,18 +95,35 @@ describe("kombinacije stavki", () => {
     assert.equal(res.body.partial, false);
 
     const list = await items();
-    const by = (cat: string) => list.filter((i) => i.category === cat);
-    assert.equal(by("medicine")[0]?.amount, 1, "1 sa porodičnog stanja, 1 naplaćen");
-    assert.equal(by("medicine")[0]?.price, 30);
-    assert.equal(by("articles")[0]?.price, 150);
-    assert.equal(by("combination")[0]?.price, 1200);
-    assert.equal(by("professional")[0]?.price, 1500);
-    assert.equal(by("extra")[0]?.name, "Prevoz × 2");
-    assert.equal(by("extra")[0]?.price, 2000);
+    assert.equal(list.length, 1, "kombinacija je jedna stavka");
+    const item = list[0]!;
+    assert.equal(item.category, "bundle");
+    assert.equal(item.name, "Previjanje");
+    assert.equal(item.amount, 1);
+    assert.deepEqual(
+      item.analyses.map((a) => [a.name, a.price]),
+      [["Brufen × 2", 30], ["Gaza × 3", 150], ["Upala", 1200], ["Previjanje rane", 1500], ["Prevoz × 2", 2000]],
+      "Brufen: 1 sa porodičnog stanja, 1 naplaćen"
+    );
+    assert.equal(item.price, 4880);
+    assert.equal((await Specification.findOne({ patientId }).lean())?.totalPrice, 4880);
     assert.equal((await Medicine.findById(ids.med).lean())?.quantity, 9);
     assert.equal((await PatientMedicine.findOne({ patient: patientId }).lean())?.quantity, 0);
     assert.equal((await Article.findById(ids.art).lean())?.quantity, 2);
+    assert.equal(await UsedCombinations.countDocuments({ patient: patientId }), 1);
 
+    const spec = (await Specification.findOne({ patientId }).lean())!;
+    const amount = await as(admin).patch(`/api/specification/${spec._id}/item/${item._id}`, { amount: 2 });
+    assert.equal(amount.status, 400, "količina kombinacije se ne menja");
+
+    const del = await as(admin).del(`/api/specification/${spec._id}/item/${item._id}`);
+    assert.equal(del.status, 200, del.body.message);
+    assert.equal((await items()).length, 0);
+    assert.equal((await Medicine.findById(ids.med).lean())?.quantity, 10, "lek vraćen na stanje doma");
+    assert.equal((await PatientMedicine.findOne({ patient: patientId }).lean())?.quantity, 1, "i na porodično stanje");
+    assert.equal((await Article.findById(ids.art).lean())?.quantity, 5);
+    assert.equal(await UsedCombinations.countDocuments({ patient: patientId }), 0);
+    assert.equal(await UsedMedicine.countDocuments({ patient: patientId }), 0);
     for (let i = 0; i < 50 && !(await AuditLog.countDocuments({ summary: /Kombinacija stavki dodata/ })); i++) await new Promise((r) => setTimeout(r, 20));
     const log = await AuditLog.findOne({ summary: /Kombinacija stavki dodata/ }).lean();
     assert.equal(String(log?.patient), patientId);
