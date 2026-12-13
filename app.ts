@@ -42,6 +42,7 @@ import publicShareRouter from "./routes/publicShare.js";
 import paymentsRouter from "./routes/payments.js";
 import suppliesRouter from "./routes/supplies.js";
 import bundlesRouter from "./routes/bundles.js";
+import helpRouter from "./routes/help.js";
 
 // Express aplikacija bez pokretanja servera — koriste je index.ts i testovi.
 const app = express();
@@ -126,6 +127,7 @@ app.use("/api/public", publicShareRouter);
 app.use("/api/payments", paymentsRouter);
 app.use("/api/supplies", suppliesRouter);
 app.use("/api/bundles", bundlesRouter);
+app.use("/api/help", helpRouter);
 
 // Nepoznata ruta: JSON umesto Express HTML stranice
 app.use("/api", (_req: Request, res: Response) => {

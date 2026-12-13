@@ -102,6 +102,7 @@ const RULES: Rule[] = [
   // ---------- ne beleži se ----------
   r("*", "/auth/(login|google|refresh|logout|forgot|password|link/[^/]+|sessions/.*|links/send)", null),
   r("*", "/notifications.*", null),
+  r("*", "/help/.*", null), // pitanja pomoćniku ("Pomoć")
   r("POST", "/nurse-entries", null), // prikazuje se kao unos sestre
   r("POST", "/medicine/use", null),
   r("POST", "/articles/use", null),
