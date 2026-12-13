@@ -1,0 +1,370 @@
+// Uputstvo za korišćenje aplikacije — iz njega pomoćnik ("Pomoć", services/help/assistant.ts)
+// odgovara na pitanja osoblja. Pomoćnik zna SAMO ono što piše ovde, zato:
+//  - kad se promeni ekran, dugme ili postupak, promenite i ovaj tekst (i pokrenite proveru:
+//    tests/api/help.test.ts proverava da su nazivi iz uputstva stvarno u aplikaciji, gde je moguće)
+//  - nazivi dugmadi, kartica i stavki menija pišu se TAČNO kako stoje u aplikaciji, pod navodnicima
+//  - svaki deo ima uloge (ko ga vidi) i stranice (pages) na kojima se korisnik nalazi kad mu je
+//    taj deo najvažniji — pomoćnik ga tada čita prvog
+//  - nikakvi podaci o pacijentima ne idu ovde (ovo se šalje AI usluzi)
+
+export type GuideRole = "admin" | "main-nurse" | "nurse" | "doctor" | "social-worker" | "physiotherapist" | "caregiver";
+
+export const ROLE_LABEL: Record<GuideRole, string> = {
+  admin: "administrator (uprava)",
+  "main-nurse": "glavna sestra (uprava)",
+  nurse: "medicinska sestra",
+  doctor: "doktor",
+  "social-worker": "socijalni radnik",
+  physiotherapist: "fizioterapeut",
+  caregiver: "negovateljica",
+};
+
+const MANAGERS: GuideRole[] = ["admin", "main-nurse"];
+const ALL: GuideRole[] = ["admin", "main-nurse", "nurse", "doctor", "social-worker", "physiotherapist", "caregiver"];
+
+/** Meni sa leve strane, po ulozi — isto kao src/app/navigation.tsx u frontendu */
+const MENU: Record<GuideRole, string> = {
+  admin:
+    '"Početna", "Korisnici", "Fizikalna terapija", "Za odobrenje", "Aktivnosti osoblja", "Kalendar", "Obaveštenja"; grupa Ambulanta: "Lekarski izveštaji"; grupa Socijalni rad: "Socijalni karton"; grupa Usluge: "Usluge perionice veša", "Higijenski paket", "Dodatne fizikalne terapije"; grupa Zalihe: "Lekovi", "Potrošni materijali", "Porodične zalihe", "Rezerva lekova"; grupa Medicina: "Analize", "Kombinacije analiza", "Kombinacije stavki", "Šabloni i cene"; grupa Tim: "Dnevnik nege", "Osoblje", "Podešavanja".',
+  "main-nurse":
+    '"Početna", "Korisnici", "Fizikalna terapija", "Za odobrenje", "Aktivnosti osoblja", "Kalendar", "Obaveštenja"; grupa Ambulanta: "Lekarski izveštaji"; grupa Socijalni rad: "Socijalni karton"; grupa Zalihe: "Lekovi", "Potrošni materijali", "Porodične zalihe", "Rezerva lekova"; grupa Medicina: "Analize", "Kombinacije analiza", "Šabloni i cene"; grupa Tim: "Dnevnik nege", "Osoblje". (Glavna sestra NEMA "Kombinacije stavki", "Podešavanja" ni grupu Usluge — to ima administrator.)',
+  nurse: '"Početna", "Korisnici", "Rad doktora", "Kalendar", "Lekarski izveštaji", "Potrošni materijali", "Porodične zalihe".',
+  doctor: '"Početna", "Korisnici", "Kalendar", "Lekarski izveštaji", "Socijalni karton".',
+  "social-worker":
+    '"Početna", "Korisnici", "Kalendar", "Socijalni karton"; grupa Usluge: "Usluge perionice veša", "Higijenski paket", "Dodatne fizikalne terapije".',
+  physiotherapist: '"Početna", "Korisnici", "Fizikalna terapija", "Kalendar".',
+  caregiver: '"Početna", "Korisnici", "Kalendar".',
+};
+
+/** Kartice na profilu korisnika, po ulozi — isto kao tabsFor u PatientPage.tsx */
+const PROFILE_TABS: Record<GuideRole, string> = {
+  admin: 'kartice "Pregled", "Nega", "Lekarski izveštaj", "Socijalno" i "Fizikalna terapija"',
+  "main-nurse": 'kartice "Pregled", "Nega", "Lekarski izveštaj", "Socijalno" i "Fizikalna terapija"',
+  nurse: 'kartice "Nega" (otvara se prva) i "Lekarski izveštaj"',
+  doctor: 'kartice "Lekarski izveštaj" (otvara se prva), "Nega" (samo pregled) i "Socijalno" (samo čitanje)',
+  "social-worker": 'samo deo "Socijalno" (bez drugih kartica)',
+  physiotherapist: 'samo deo "Fizikalna terapija" (bez drugih kartica)',
+  caregiver: 'samo deo "Nega" (bez drugih kartica)',
+};
+
+interface Section {
+  title: string;
+  /** Kome se ovaj deo daje (ostali ga ne vide, pa pomoćnik ne nudi ono što osoba nema) */
+  roles: GuideRole[];
+  /** Putanje (bez id-jeva) na kojima je ovaj deo "trenutni ekran" */
+  pages?: RegExp[];
+  text: string;
+}
+
+const SECTIONS: Section[] = [
+  {
+    title: "Osnovno o aplikaciji",
+    roles: ALL,
+    text: `
+Aplikacija služi za vođenje doma za stara lica: korisnici (pacijenti) na smeštaju, nega, lekovi i potrošni materijal, lekarski izveštaji, socijalni rad, fizikalna terapija i mesečna specifikacija troškova koju dobija porodica.
+- "Korisnik" i "pacijent" znače isto: osoba na smeštaju u domu.
+- Meni je sa leve strane; svako vidi samo stavke za svoju ulogu. Dugme "Skupi meni" (dole u meniju) sužava meni na ikonice; ponovni klik ga vraća. Na telefonu se meni otvara dugmetom sa tri crtice gore levo ("Otvori meni").
+- Pretraga je u gornjoj traci ("Pretraži pacijente, lekove, materijal..."); otvara se i tasterima Ctrl + K. Ukucajte deo imena i kliknite rezultat (Pacijenti, Lekovi, Potrošni materijal).
+- Gore desno je zvonce sa obaveštenjima i vaše ime. Klik na ime otvara meni: "Tema" (Svetla, Tamna, Sistem), "Pismo" (Latinica ili Ћирилица), "Promeni lozinku", "Prijavljeni uređaji" i "Odjavi se".
+- Dugme "Pomoć" gore u traci otvara ovog pomoćnika.
+- "Početna" pokazuje šta je danas važno za vašu ulogu.
+- Prozor (dijalog) se zatvara dugmetom "Otkaži", "Odustani", krstićem gore desno ili tasterom Esc.
+- Datum se upisuje kao DD.MM.GGGG (npr. 05.03.2026) ili bira klikom na ikonicu kalendara; vreme kao SS:MM (npr. 09:30).
+- Liste imaju stranice: dole su strelice "Prethodna strana" i "Sledeća strana".
+- Ako nešto ne vidite u meniju, vaša uloga verovatno nema pristup — obratite se upravi (administrator ili glavna sestra). Stranica "Nemate pristup" znači isto; dugme "Na početnu" vraća nazad.`,
+  },
+  {
+    title: "Prijava, lozinka i odjava",
+    roles: ALL,
+    pages: [/^\/signin/, /^\/forgot-password/, /^\/invite/],
+    text: `
+- Prijava: upišite "E-mail ili korisničko ime" i "Lozinka", pa "Prijavi se". Može i "Prijava preko Google-a" (ako je uprava to omogućila). "Zapamti me na ovom uređaju" — uključite samo na svom računaru.
+- Nalog se ne pravi sam: pristup dobijate pozivnicom od uprave (link na mejl ili poruku). Na linku sami postavite lozinku ili izaberete Google.
+- Zaboravljena lozinka: na stranici za prijavu "Zaboravljena lozinka?", upišite e-mail ili korisničko ime i "Pošalji link". Link važi 1 sat; proverite i folder "Spam". Ako nemate e-mail, zamolite upravu da u "Osoblje" napravi "Link za novu lozinku".
+- Promena lozinke: klik na svoje ime gore desno → "Promeni lozinku". Posle promene bićete odjavljeni sa ostalih uređaja.
+- "Prijavljeni uređaji" (meni pod imenom): gde je nalog otvoren; "Odjavi sve ostale uređaje" ako ne prepoznajete neki.
+- Posle 30 minuta bez rada aplikacija pita "Da li ste još tu?" — kliknite "Nastavi rad", inače vas odjavi radi zaštite podataka. Tada se samo ponovo prijavite.
+- Odjava: klik na svoje ime gore desno → "Odjavi se".`,
+  },
+  {
+    title: "Korisnici: lista i profil",
+    roles: ALL,
+    pages: [/^\/patients/],
+    text: `
+Lista ("Korisnici" u meniju):
+- Gore su filteri "Na smeštaju", "Otpušteni" i "Svi", i polje za pretragu. Klik na red otvara profil korisnika.
+- Na kraju reda su tri tačke ("Akcije"): "Otvori profil"; upravi i socijalnom radniku još "Otpusti pacijenta" i "Obriši korisnika" (samo za korisnika unetog greškom, bez dokumentacije); administratoru i socijalnom radniku "Trajno obriši korisnika" (traži da se ukuca ime i prezime).
+- Uprava i socijalni radnik imaju gore dugme "Novi korisnik" i "Obriši duplikate" (briše dvaput unete korisnike bez ikakvih podataka; ostaje onaj sa dokumentacijom).
+- Socijalni radnik i uprava vide i kolonu "Broj dosijea" i mogu da traže po broju dosijea.
+Profil korisnika:
+- Gore je zaglavlje: ime, "Prijem", "Adresa", "Kontakt". Ispod je "Osnovno o korisniku" (pokretljivost, cena smeštaja iz ugovora, usluge perionice, higijenski paket, dodatne fizikalne terapije).
+- Dugme "Više" u zaglavlju otvara meni (šta vidite zavisi od uloge): "Porodično stanje" (uprava i sestre), "Izmeni podatke", "Raspored perioda (20 godina)" i "Otpusti pacijenta" (uprava i socijalni radnik), "Istorija specifikacija" (uprava).
+- Otpušten korisnik: umesto toga stoji dugme "Ponovni prijem" (uprava i socijalni radnik). Novi unosi za otpuštenog nisu mogući.`,
+  },
+  {
+    title: "Profil korisnika — šta vi vidite",
+    roles: ALL,
+    pages: [/^\/patients\/:id$/],
+    text: "", // popunjava se po ulozi (PROFILE_TABS), vidi guideFor
+  },
+  {
+    title: "Upis nege, leka, materijala i dijagnoze (sestra, negovateljica)",
+    roles: ["nurse", "caregiver", "admin", "main-nurse", "doctor"],
+    pages: [/^\/patients\/:id$/],
+    text: `
+Upisuju medicinska sestra i negovateljica, na profilu korisnika:
+1. "Korisnici" u meniju → kliknite korisnika (ili ga nađite pretragom gore).
+2. Sestra: kartica "Nega" (otvara se sama). Levo je "Novi unos" sa karticama "Nega", "Lek", "Materijal" i "Dijagnoza".
+3. "Nega": označite urađene usluge (strelicama "Manje"/"Više" menjate broj puta), po želji "Napomena (nije obavezno)". Vreme je "Urađeno sada" — klik na "promeni vreme" ako je urađeno ranije ("Datum", "Vreme"; ne može u budućnosti). Kliknite "Sačuvaj" (na dugmetu piše i koliko ste usluga označili, npr. "Sačuvaj (2)").
+4. "Lek" ili "Materijal": izaberite stavku iz liste (kucajte deo naziva), upišite količinu, pa "Zabeleži lek" / "Zabeleži potrošni materijal". Ako ne znate ukupnu količinu, "Kalkulator doze": "Dana", "Puta dnevno" i "Doza" (npr. "Polovina").
+5. "Dijagnoza": izaberite "Šablon dijagnoze" ili upišite tekst u "Dijagnoza / učinak rada", pa "Sačuvaj unos".
+- Ono što se naplaćuje ide upravi na odobrenje ("Uprava odobrava unos pre ulaska u specifikaciju"). Dok uprava ne prihvati, ništa se ne skida sa stanja i ne ulazi u specifikaciju.
+- Desno je "Nega i unosi": vaši unosi sa ishodom (čeka odobrenje, prihvaćeno, odbijeno — uz razlog ako ga je uprava upisala). Filteri "Danas", "7 dana", "Sve".
+- Pogrešan unos dok još čeka odobrenje: kliknite "Povuci unos" pored njega i potvrdite "Povuci". Prihvaćen unos ispravlja uprava.
+- Negovateljica vidi samo "Nega" (bez lekova, materijala i dijagnoza).
+- Lista usluga nege je prazna? Usluge dodaje uprava u "Šabloni i cene → Medicinsko osoblje".
+- Lekovi i materijal koje je porodica donela troše se prvi i ne naplaćuju se.
+- Uprava i doktor na kartici "Nega" samo gledaju šta je urađeno (ne upisuju).`,
+  },
+  {
+    title: "Porodične zalihe",
+    roles: ["admin", "main-nurse", "nurse"],
+    pages: [/^\/family-stock/],
+    text: `
+Lekovi i potrošni materijal koje porodica donosi korisniku. Troše se prvi i ne naplaćuju se.
+1. Meni "Porodične zalihe".
+2. Gore "Prikaz i unos za:" → "Pacijent": izaberite korisnika.
+3. U delu "Novi unos" ("Šta je porodica donela?") izaberite "Lek" ili "Potrošni materijal", pa stavku iz liste (mora postojati u šifarniku doma).
+4. Upišite "Pakovanja" i/ili "Pojedinačno" i kliknite "Dodaj … kom.".
+- Desno je "Trenutno porodično stanje" (kartice "Lekovi" i "Potrošni materijal"). Na redu: "Ispravi količinu", "Ukloni" (količina se briše) ili "U rezervu" (prebacuje se u "Rezerva lekova").
+- Isto stanje se vidi i na profilu korisnika: "Više" → "Porodično stanje".
+- Kad se korisniku da lek ili materijal, prvo se uzima porodično stanje, a tek ostatak sa stanja doma (i samo taj ostatak se naplaćuje).`,
+  },
+  {
+    title: "Lekovi i potrošni materijal doma (zalihe)",
+    roles: ["admin", "main-nurse", "nurse"],
+    pages: [/^\/medicines/, /^\/articles/, /^\/reserve/],
+    text: `
+- "Lekovi" (samo uprava) i "Potrošni materijali": stanje doma. Gore "Ukupno stavki", "Pri kraju / nema", "Vrednost zaliha"; filteri "Sve", "Pri kraju", "Nema na stanju".
+- Sestra stanje samo gleda; dodaju i menjaju uprava.
+- Nov lek (uprava): "Lekovi" → dugme "Novi lek" → izaberite vrstu ("Tablete, kapsule", "Ampule", "Mast", "Gel", "Sirup", "Rastvor", "Supozitorije") → upišite "Naziv", "Cena po jedinici", koliko komada je u pakovanju i "Početno stanje" → sačuvajte.
+- Nov potrošni materijal (uprava): "Potrošni materijali" → "Dodaj potrošni materijal".
+- Dopuna stanja (stigla roba): na redu dugme "Dopuni" → "Dodaj na stanje" (pakovanja ili pojedinačno). Na stranici leka isto dugme "Dopuni stanje".
+- Izmena ili brisanje: tri tačke na kraju reda → "Izmeni" / "Obriši".
+- "Razvrstaj lekove": označite lekove i prebacite ih u drugu vrstu (u specifikaciji je svaka vrsta posebna grupa).
+- Klik na red otvara stranicu leka ili materijala ("Na stanju", "Pakovanja", "Cena po jedinici").
+- "Rezerva lekova" (uprava): lekovi skinuti sa porodičnog stanja (npr. posle otpusta). Na redu "Vrati" (porodici ili "Na stanje doma") ili "Otpiši" (trajno, npr. istekao rok). Filter po pacijentu.`,
+  },
+  {
+    title: "Za odobrenje i Dnevnik nege (uprava)",
+    roles: MANAGERS,
+    pages: [/^\/approvals/, /^\/care-log/],
+    text: `
+- Meni "Za odobrenje" (broj pored pokazuje koliko čeka): unosi sestara, vanredna fizikalna terapija, i perionica veša / higijenski paketi koje je socijalni radnik upisao "od doma".
+- Za svaki unos: "Prihvati" ili "Odbij" (uz "Razlog (nije obavezno)" — sestra vidi razlog). Više odjednom: označite ih pa "Prihvati izabrane" / "Odbij izabrane".
+- Prihvaćeno ulazi u specifikaciju korisnika (lekovi i materijal se skidaju sa stanja, prvo porodično). Odbijeno se ne naplaćuje i ne skida sa stanja.
+- Isti unosi se mogu odobriti i u specifikaciji korisnika (na profilu "Pregledaj" kad piše da unosi čekaju).
+- Ako se prihvaćena stavka kasnije obriše iz specifikacije, unos se vraća na odobrenje.
+- "Dnevnik nege": sve što su sestre unele, sa ishodom ("Urađena nega", "Čeka odobrenje", "Naplaćeno"). Filteri "Period", "Sestra", "Pacijent", "Vrsta"; "Po sestri" pokazuje koliko je ko uneo. Dugme "Izvezi u Excel".`,
+  },
+  {
+    title: "Specifikacija troškova (uprava)",
+    roles: MANAGERS,
+    pages: [/^\/patients\/:id/, /^\/specifications/],
+    text: `
+Specifikacija je obračun za korisnika za period od 30 dana (od dana prijema) koji dobija porodica.
+Otvaranje:
+1. Profil korisnika → kartica "Pregled" → "Otvori specifikaciju" (ili gore dugme "Napravi specifikaciju za redovnog pacijenta"; ili "Pregledaj" kad piše da unosi osoblja čekaju odobrenje).
+2. Specifikacija se otvara u velikom prozoru. Kad ga zatvorite, dole desno ostaje kartica "Specifikacija u toku" sa dugmetom "Nastavi specifikaciju" (sačuvano ostaje sačuvano).
+Dodavanje stavki — levo "Dodaj u specifikaciju" → "Šta dodajete":
+- "Lek", "Potrošni materijal", "Stručne usluge", "Analize", "Nega", "Fizikalna terapija", "Drugi trošak" ili "Kombinacija". Izaberite, popunite polja ispod i kliknite dugme za dodavanje (npr. "Dodaj lek", "Dodaj trošak", "Dodaj u specifikaciju").
+- Lek / materijal: izaberite stavku, količinu (ili "Kalkulator doze"), i odakle: "Sa porodičnog stanja (ne naplaćuje se)" ili "Sa stanja doma".
+- "Analize": dodaje se kombinacija analiza (pravi je uprava u "Kombinacije analiza").
+- "Drugi trošak": "Iz cenovnika" ili "Unesi ručno" (opis i iznos).
+- "Kombinacija": unapred složena grupa stavki jednim klikom; upisuje se kao JEDNA stavka "Naziv - A + B + C". Ima pretragu po nazivu, leku ili materijalu. Kombinacije pravi administrator u "Kombinacije stavki".
+Desno su dodate stavke po grupama:
+- "Izmeni količinu" (klik na količinu ili olovku).
+- Količina ili sadržaj KOMBINACIJE u specifikaciji ne može da se menja: kliknite "Ukloni stavku" (korpa) kod kombinacije, pa je dodajte ponovo ("Kombinacija") sa onim što treba.
+- "Ukloni stavku" (ikonica korpe): lekovi i materijal se vraćaju na stanje (doma i porodično).
+Ostalo u prozoru:
+- Period: "Izmeni datume", "Ručno izaberi period…", "Promeni period…". "Kurs evra": "Niži" i "Srednji" (isti za sve korisnike).
+- "Dodaj smeštaj" / "Smeštaj i dug": "Dug iz prethodnog perioda", "Smeštaj za naredni period" (izbor cene ili "Drugi iznos (ručno)…"), "Vanstandardni period smeštaja", pa "Sačuvaj obračun".
+- "Napomena" (štampa se ispod tabela) i "Zabeleške iz ovog perioda" (sve što je osoblje upisalo, i ono što se ne naplaćuje; "Dodaj kao trošak").
+- Dole: "Pošalji mejlom" (adrese iz kartona ili "Druge adrese"), "Pregled specifikacije", "Skini PDF", "Štampaj".
+- Uplata: "Označi kao plaćeno"; greškom označeno: "Poništi uplatu".
+- Zatvorena (stara) specifikacija je samo za pregled; ispravka: "Omogući izmene" pa "Razumem, omogući izmene".
+- "Vanstandardni period" (dugme na profilu): specifikacija za ručno izabrane datume van redovnih perioda.
+- Na profilu ("Više"): "Istorija specifikacija" (svi periodi) i "Raspored perioda (20 godina)".
+- Porodica može da plati preko QR koda na PDF-u (NBS IPS) — kod se uključuje u "Podešavanja" → "Specifikacija".`,
+  },
+  {
+    title: "Usluge: perionica veša, higijenski paket, dodatne fizikalne terapije",
+    roles: ["admin", "main-nurse", "social-worker"],
+    pages: [/^\/laundry/, /^\/hygiene-packages/, /^\/physio-extras/],
+    text: `
+Meni "Usluge perionice veša", "Higijenski paket" i "Dodatne fizikalne terapije" (administrator i socijalni radnik):
+1. Levo "Novi unos": "Korisnik" (kucajte ime), paket iz liste, "Datum početka korišćenja".
+2. "Od koga je": od doma (naplaćuje se u specifikaciji) ili od porodice / srodnika / staratelja (samo se beleži; "Ko tačno", npr. ćerka).
+3. "Naplaćuje se svakog meseca": usluga se sama upisuje u svaki period dok je uprava ne obustavi. Isključite za jednokratnu uslugu.
+4. "Sačuvaj". Desno su "Poslednji unosi"; "Obriši unos" briše greškom unet.
+- Dodatne fizikalne terapije: upisuje se "Koliko puta nedeljno".
+- Unos "od doma" koji upiše socijalni radnik odobrava uprava u "Za odobrenje".
+- Ponuđeni paketi (naziv i cena) dodaju se dole, "Nova opcija" → "Dodaj".
+- Obustava mesečne usluge (uprava): dugme "Obustavi" i datum kada je korisnik prestao da koristi uslugu.
+- Sa profila korisnika: u "Osnovno o korisniku" pored usluge dugme "Dodaj" (paket i datum početka).`,
+  },
+  {
+    title: "Socijalni rad",
+    roles: ["admin", "main-nurse", "social-worker", "doctor"],
+    pages: [/^\/social/, /^\/patients\/:id$/, /^\/$/],
+    text: `
+- "Početna" socijalnog radnika: "Kasni" (rokovi i podsetnici), "U narednih 7 dana", "Novi prijemi (30 dana)", lista korisnika ("Kliknite na korisnika da otvorite dosije") i "Za uraditi" — procene, individualni planovi, pregledi plana i podsetnici, najhitnije prvo. Završen podsetnik: "Označi kao završeno".
+- Rokovi: procena 10 dana od prijema, individualni plan 10 dana od procene, pa pregled plana po roku iz plana; list praćenja na 30 dana. Oznaka "Kasni N dana" pokazuje šta kasni.
+Novi korisnik (socijalni radnik i uprava):
+1. "Korisnici" → "Novi korisnik" (isto dugme je i na "Početna").
+2. Kartice "Osnovni podaci", "Detaljni podaci", "Socijalno-zdravstveni podaci", "Dodatne usluge". Obavezni su samo "Ime", "Prezime" i "Datum prijema" (od njega se računaju periodi od 30 dana); ostalo se dopunjava kasnije.
+3. "Sačuvaj korisnika". Nesačuvan unos ostaje zapamćen na tom računaru ("Počni ispočetka" ga briše).
+- Kad se upiše JMBG, sami se popune datum rođenja i pol; za ženski pol pojavljuje se "Devojačko prezime".
+- "Ko plaća smeštaj": izaberite ili ukucajte novu opciju. "Redovna lična primanja (iznos)": samo iznos, npr. 38.500 dinara.
+- "Dodatne usluge" počinju od datuma prijema.
+Profil korisnika → "Socijalno" ima tri dela: "Karton", "Dosije", "Beleške":
+- "Karton": podaci korisnika koji idu u sve dokumente ("Izmeni"), "Popunjenost dosijea" i "Istorija izmena".
+- "Dosije": gore birate "Prijem korisnika" (zahtev, odluka, izjave, saglasnosti, ugovor) ili "Stručni postupak" (procene, plan, praćenje, prestanak smeštaja). Svaki obrazac je jedan red sa dugmadima:
+  - "Word": odmah pravi Word obrazac popunjen podacima korisnika iz kartona; u pregledu "Preuzmi Word" ili "Štampaj". Ako piše "Nedostaje: …", podaci fale — dugme "Dopuni karton".
+  - "Napiši" (kod procena, plana i sličnih dokumenata koji se pišu u aplikaciji): popunite, pa "Sačuvaj nacrt" (nastavljate kasnije dugmetom "Nastavi") ili "Zaključi". Zaključen se ispravlja dugmetom "Izmeni" → "Sačuvaj izmene" (izmena se beleži u istoriji); "Novi" pravi novi primerak.
+  - "Upiši aktivnost" (list praćenja): upisuje belešku o aktivnosti.
+- "Paket za prijem (.zip)" skida sve obrasce za prijem odjednom. Stariji primerci su pod "Raniji dokumenti".
+- Procena stepena podrške: "Skala za procenu intenziteta podrške", rezultat "Stepen podrške".
+- "Beleške": "Nova beleška" — "Datum", "Vrsta", "Naslov", "Beleška", "Kontakt" i "Podsetnik" (do kada nešto treba uraditi; pojavljuje se na početnoj). Beleška se menja ili briše na tri tačke pored nje.
+Meni "Socijalni karton": sve beleške (filter "Pacijent", "Vrsta"), "Obrasci doma" (prazni obrasci) i "Sopstveni šabloni" (Word šabloni doma: "Novi šablon" — "Iz popunjenog dokumenta" ili "Šablon sa poljima").
+- Doktor socijalni karton samo čita.
+- Otpust: profil → "Više" → "Otpusti pacijenta" → "Datum otpusta" → "Potvrdi otpust" (ili tri tačke u listi korisnika). Aktivna specifikacija se zatvara na dan otpusta. Povratak: "Ponovni prijem" → "Primi ponovo".`,
+  },
+  {
+    title: "Lekarski izveštaji",
+    roles: ["doctor", "admin", "main-nurse", "nurse"],
+    pages: [/^\/reports/, /^\/patients\/:id$/],
+    text: `
+- Meni "Lekarski izveštaji". Doktor vidi "Moji izveštaji" i "Svi potpisani"; nacrte vidi samo onaj ko ih piše. Pišu doktor i administrator (u ime doktora); sestre i glavna sestra čitaju (zbog terapije).
+Nov izveštaj (doktor):
+1. Dugme "Nov izveštaj" (na stranici izveštaja, na "Početna" ili na profilu korisnika, kartica "Lekarski izveštaj").
+2. "Pacijent", "Datum", "Vreme", "Šta je urađeno" (npr. "Pregled").
+3. "1. Dijagnoza" (kucajte MKB-10 šifru ili naziv, npr. I10; "Dodaj dijagnozu"), "2. Anamneza", "3. Objektivni nalaz", "Vitalni parametri" (pritisak, puls, temperatura, saturacija, šećer, težina), "4. Terapija" (sestre je vide na profilu), "Zaključak i preporuke", "Datum kontrole".
+4. "Preuzmi iz poslednjeg izveštaja" prepisuje dijagnoze i terapiju iz prethodnog.
+5. Nacrt se čuva sam dok kucate. Kad je gotovo: "Potpiši" i potvrdite.
+- Potpisan izveštaj se ne menja; ispravka je "Dodaj dopunu" → "Sačuvaj dopunu". Nacrt se briše dugmetom "Obriši nacrt".
+- "Pregled i štampa", "PDF", "Skini PDF", "Štampaj". "Zakaži u kalendaru" zakazuje kontrolu.
+- Na profilu, "Lekarski izveštaj": "Medicinska dokumentacija" (od najnovijeg), "Aktuelna terapija" i izveštaji fizioterapeuta.
+- Sestra u meniju ima "Rad doktora": šta je doktor radio (vizite, promene terapije, nalozi).
+- Početna doktora: "Današnji pregledi", "Nedovršeni izveštaji", "Zakaži pregled", "Napiši izveštaj".`,
+  },
+  {
+    title: "Fizikalna terapija",
+    roles: ["physiotherapist", "admin", "main-nurse"],
+    pages: [/^\/physio/, /^\/patients\/:id$/],
+    text: `
+- Meni "Fizikalna terapija" ima kartice "Unos terapije" i "Izveštaji".
+Upis urađene terapije:
+1. "Fizikalna terapija" → "Unos terapije" (ili profil korisnika → "Nova terapija").
+2. "Pacijent", "Vrsta" / "Terapija", pa "Redovna" (ne naplaćuje se) ili "Vanredna" (naplaćuje se — odobrava uprava).
+3. Vreme je "Urađeno sada"; "promeni vreme" za ranije. "Napomena (nije obavezno)".
+4. Kliknite "Zabeleži terapiju" (redovna) ili "Pošalji na odobrenje" (vanredna).
+- Cena vanredne uzima se iz "Šabloni i cene → Fizikalna terapija".
+Izveštaj fizioterapeuta:
+1. "Izveštaji" → "Nov izveštaj" (ili na profilu korisnika).
+2. "Korisnik", "Vrsta izveštaja" (prijemni, kontrolni, završni), "Datum", "Pokretljivost", "Bol (0–10)" i delovi 1–7 (dijagnoza, anamneza, funkcionalni status, ciljevi, sprovedena terapija, tok, preporuka).
+3. "Sačuvaj nacrt", pa kad je gotovo "Potpiši". Potpisan se ne menja; vide ga uprava, doktor i sestre. "Pregled i štampa", "PDF".`,
+  },
+  {
+    title: "Kalendar",
+    roles: ALL,
+    pages: [/^\/calendar/],
+    text: `
+- Meni "Kalendar": pregledi, kontrole, posete. Gore "Danas", "Prethodno", "Sledeće" i "Prikaz": "Mesec", "Nedelja", "Dan" ili lista. Sa strane "Narednih 14 dana".
+Novi događaj:
+1. Dugme "Novi događaj" (ili taster C; ili označite vreme mišem na praznom delu kalendara).
+2. "Naziv" (izaberite iz liste ili ukucajte), "Počinje" (datum i vreme ili "Ceo dan"), "Trajanje".
+3. Po potrebi "Ponavljanje", "Pacijent (nije obavezno)", "Mesto (nije obavezno)", "Opis (nije obavezno)", "Vrsta".
+4. "Sačuvaj".
+- Klik na događaj: "Izmeni", "Obriši"; doktor i "Napiši izveštaj". Kod ponavljanja birate samo ovaj ili sve termine. Događaj se može i prevući na drugo vreme.
+- Uprava menja sve termine, ostali samo svoje. Termini korisnika vide se i na njegovom profilu ("Termini", dugme "Zakaži").
+- Nazive za padajuću listu pravi uprava u "Šabloni i cene → Kalendar".`,
+  },
+  {
+    title: "Šabloni, cene i kombinacije (uprava)",
+    roles: MANAGERS,
+    pages: [/^\/templates/, /^\/analyses/, /^\/combinations/, /^\/bundles/],
+    text: `
+"Šabloni i cene" ima sekcije (levo ili gore):
+- "Nega" — "Šabloni nege": gotovi tekstovi koje sestre biraju pri unosu dijagnoze/učinka rada ("Novi šablon": naziv i tekst).
+- "Medicinsko osoblje" — usluge nege koje sestre beleže ("Nova usluga nege" ili "Dodaj predložene usluge"): naziv, grupa, potrošni materijal koji troši, cena. Brisanje je trajno; već upisana nega ostaje u istoriji.
+- "Fizikalna terapija" — vrste i cene vanredne terapije ("Nova fizikalna terapija").
+- "Kalendar" — "Nazivi događaja" za padajuću listu ("Novi naziv").
+- "Smeštaj" — "Cene smeštaja" ("Nova cena": naziv npr. „30 dana”, cena u evrima), nazivi i napomene za vanstandardni smeštaj.
+- "Stručne usluge" i "Drugi troškovi" — cenovnici za specifikaciju ("Nova usluga", "Novi trošak"). "Sakrij iz specifikacije" privremeno skida stavku iz ponude; "Vrati u ponudu".
+Ostalo u grupi Medicina:
+- "Analize": šifarnik i cene ("Nova analiza").
+- "Kombinacije analiza": grupe analiza za specifikaciju ("Nova kombinacija": "Grupa", "Naziv kombinacije", izbor analiza, "Dodaj kombinaciju").
+- "Kombinacije stavki" (samo administrator): "Nova kombinacija" → "Naziv" → stavke jednu po jednu ("Vrsta", "Stavka", "Količina", "Dodaj stavku") → sačuvajte. U specifikaciji se dodaje jednim klikom ("Kombinacija").`,
+  },
+  {
+    title: "Osoblje, aktivnosti i obaveštenja (uprava)",
+    roles: MANAGERS,
+    pages: [/^\/users/, /^\/activity/, /^\/notifications/],
+    text: `
+- "Osoblje": pristup samo po pozivu. Novi zaposleni: "Pozovi korisnika" → "Ime", "Prezime", "Uloga", "E-mail" ili "Korisničko ime" → "Napravi pozivnicu". Link se šalje mejlom ili ga kopirate i pošaljete ("Pošalji na e-mail").
+- Kartice "Aktivni", "Pozivnice", "Bez pristupa", "Ostalo osoblje". Na kraju reda (tri tačke): "Promeni ulogu", "Izmeni podatke", "Link za novu lozinku", "Ukini pristup" (odjavljuje odmah; unosi ostaju), "Vrati pristup", "Kopiraj novi link pozivnice", "Povuci pozivnicu", "Obriši iz evidencije".
+- "Osoblje bez pristupa": zaposleni koji se vode u evidenciji, a ne prijavljuju se.
+- "Aktivnosti osoblja": ko je šta radio i kada; filteri "Osoblje", "Period", "Vrsta unosa".
+- "Obaveštenja": upozorenja o zalihama i unosima osoblja; "Nepročitana" / "Sva", "Označi sve kao pročitano".`,
+  },
+  {
+    title: "Podešavanja (administrator)",
+    roles: ["admin"],
+    pages: [/^\/settings/],
+    text: `
+- Meni "Podešavanja", kartice "Ustanova" i "Specifikacija".
+- "Ustanova": "Logo" ("Izaberi logo"), "Naziv ustanove", "Vrsta ustanove", "Adresa", "Mesto", "PIB", "Matični broj", "Šifra delatnosti", "Telefon", "E-mail", "Sajt", "Naziv banke" i "Tekući račun" (na specifikaciji stoje jedno pored drugog). Na kraju "Sačuvaj".
+- "Specifikacija": izgled PDF-a za porodicu — "1. Izaberite izgled", "2. Uredite specifikaciju" (klik na tekst da ga izmenite), "Boja i slova", "QR kod" (link za pregled bez prijave, "Šifra plaćanja", "Link važi (dana)", dugme "Plati"). "Pogledaj PDF", "Poništi", "Vrati početni", pa "Sačuvaj".`,
+  },
+];
+
+// Profil: tekst po ulozi
+const PROFILE_TITLE = "Profil korisnika — šta vi vidite";
+
+const ROLE_HOME: Partial<Record<GuideRole, string>> = {
+  nurse: '"Početna" sestre: "Moji nedavni unosi", brzi linkovi "Pacijenti", "Porodične zalihe", "Potrošni materijal", i događaji u narednih 7 dana.',
+  caregiver: 'Negu upisujete na profilu korisnika: meni "Korisnici" → klik na korisnika.',
+  physiotherapist: '"Početna" fizioterapeuta odmah otvara "Fizikalna terapija" (unos terapije).',
+};
+
+function render(s: Section, r: GuideRole): string {
+  const text = s.title === PROFILE_TITLE ? `Na profilu korisnika vi (${ROLE_LABEL[r]}) vidite ${PROFILE_TABS[r]}.` : s.text.trim();
+  return `## ${s.title}\n${text}`;
+}
+
+const sectionsFor = (r: GuideRole) => SECTIONS.filter((s) => s.roles.includes(r));
+
+/** Uputstvo za datu ulogu (nepoznata uloga dobija samo opšte delove) */
+export function guideFor(role: string): string {
+  const r = role as GuideRole;
+  if (!MENU[r]) return SECTIONS.filter((s) => s.roles === ALL && s.title !== PROFILE_TITLE).map((s) => `## ${s.title}\n${s.text.trim()}`).join("\n\n");
+  const head = `## Vaš meni (uloga: ${ROLE_LABEL[r]})\n${MENU[r]}${ROLE_HOME[r] ? `\n${ROLE_HOME[r]}` : ""}`;
+  return [head, ...sectionsFor(r).map((s) => render(s, r))].join("\n\n");
+}
+
+/** Naslovi delova uputstva za stranicu na kojoj je korisnik (najviše 3) */
+export function screenSections(role: string, path: string): string[] {
+  const r = role as GuideRole;
+  if (!MENU[r] || !path) return [];
+  return sectionsFor(r)
+    .filter((s) => s.pages?.some((re) => re.test(path)))
+    .slice(0, 3)
+    .map((s) => s.title);
+}
+
+/** Svi nazivi pod navodnicima iz uputstva (za test da uputstvo ne izmišlja dugmad) */
+export function quotedLabels(): string[] {
+  const all = [...Object.values(MENU), ...Object.values(PROFILE_TABS), ...Object.values(ROLE_HOME), ...SECTIONS.map((s) => s.text)].join("\n");
+  return [...new Set([...all.matchAll(/"([^"\n]{2,60})"/g)].map((m) => m[1]!))];
+}

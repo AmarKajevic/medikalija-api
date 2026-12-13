@@ -32,6 +32,8 @@ const SCOPES: Record<string, Rule[]> = {
     ["*", "/api/notifications"],
     ["GET", "/api/search"],
     ["GET", "/api/settings"],
+    // Pomoćnik "Pomoć" (kako se koristi aplikacija; bez podataka o pacijentima)
+    ["*", "/api/help"],
   ],
   // Fizioterapeut: osnovni podaci o pacijentu i unos fizikalne terapije (redovne se
   // beleže, vanredne idu upravi na odobrenje i naplatu), kalendar.
@@ -50,6 +52,8 @@ const SCOPES: Record<string, Rule[]> = {
     ["*", "/api/notifications"],
     ["GET", "/api/search"],
     ["GET", "/api/settings"],
+    // Pomoćnik "Pomoć" (kako se koristi aplikacija; bez podataka o pacijentima)
+    ["*", "/api/help"],
   ],
   // Negovateljica: osnovni podaci o pacijentu i unos usluga nege iz kataloga
   // (naplativo ide upravi na odobrenje), kalendar. Ne vidi lekove, zalihe ni specifikacije.
@@ -65,6 +69,8 @@ const SCOPES: Record<string, Rule[]> = {
     ["*", "/api/notifications"],
     ["GET", "/api/search"],
     ["GET", "/api/settings"],
+    // Pomoćnik "Pomoć" (kako se koristi aplikacija; bez podataka o pacijentima)
+    ["*", "/api/help"],
   ],
 };
 

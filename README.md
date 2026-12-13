@@ -112,6 +112,8 @@ npm run dev            # server sa automatskim restartom, port 5000
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `MAIL_FROM_NAME` | ne | Slanje pozivnica sa Gmail naloga doma |
 | `RESEND_API_KEY`, `MAIL_FROM` | ne | Slanje mejla preko Resend-a (sopstveni domen) |
 | `SENTRY_DSN` | ne | Prijava grešaka u Sentry |
+| `GEMINI_API_KEY` | ne | Uključuje pomoćnika „Pomoć” (Google AI Studio ključ); bez njega dugme se ne prikazuje |
+| `GEMINI_MODEL` | ne | Model za pomoćnika (podrazumevano `gemini-flash-lite-latest`, rezerva `gemini-flash-latest`) |
 
 Bez podešenog mejla aplikacija i dalje radi: admin kopira link pozivnice i prosleđuje ga sam. `NODE_ENV=production` (Vercel ga postavlja sam) uključuje `Secure` kolačiće.
 
