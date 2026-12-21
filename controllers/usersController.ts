@@ -50,37 +50,67 @@ async function facilityName() {
   return (await GlobalSetting.findOne().lean())?.facility?.name || "Medikalija";
 }
 
-function linkMessage(user: UserDoc, purpose: LinkPurpose, inviter: { name: string; lastName: string }, facility: string, url: string) {
+// Datum i vreme po beogradskom vremenu, npr. "28.12.2026. u 15:45"
+const untilLabel = (d: Date) => {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("sr-Latn-RS", { timeZone: "Europe/Belgrade", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })
+      .formatToParts(d)
+      .map((x) => [x.type, x.value]),
+  );
+  return `${p.day}.${p.month}.${p.year}. u ${p.hour}:${p.minute}`;
+};
+
+type Inviter = { name: string; lastName: string; email?: string | null };
+
+/** Pozivnica / nova lozinka: poslovni mejl sa adrese doma; odgovor ide administratoru koji je poslao link */
+function linkMessage(user: UserDoc, purpose: LinkPurpose, inviter: Inviter, facility: string, url: string, expiresAt?: Date | null) {
+  const role = ROLE_LABEL[user.role] ?? user.role;
+  const who = `${inviter.name} ${inviter.lastName}`.trim();
+  const until = expiresAt ? untilLabel(expiresAt) : purpose === "invite" ? "7 dana" : "24 sata";
+  const replyTo = inviter.email && EMAIL.test(inviter.email) ? `"${who.replace(/"/g, "")}" <${inviter.email}>` : undefined;
+  if (purpose === "invite") {
+    return {
+      subject: `${who} vas poziva u aplikaciju doma ${facility}`,
+      replyTo,
+      ...linkEmail({
+        facility,
+        preheader: `Aktivirajte nalog (${role}). Link važi do ${until}.`,
+        greeting: `Poštovani/a ${user.name},`,
+        body: `${who} vas je dodao/la kao korisnika aplikacije doma ${facility}. Kliknite dugme ispod, postavite lozinku i nalog je spreman za rad.`,
+        details: [
+          ["Uloga", role],
+          ["Pozivnicu poslao/la", who],
+          ...(user.username ? ([["Korisničko ime", user.username]] as Array<[string, string]>) : []),
+          ["Link važi do", until],
+        ],
+        action: "Aktiviraj nalog",
+        url,
+        footer: `Link je ličan i može se iskoristiti samo jednom — ne prosleđujte ga. Ako ne očekujete ovu pozivnicu, slobodno ignorišite poruku${replyTo ? " ili odgovorite na nju" : ""}.`,
+      }),
+    };
+  }
   return {
-    subject: purpose === "invite" ? `Pozivnica za ${facility}` : `${facility}: nova lozinka`,
-    ...linkEmail(
-      purpose === "invite"
-        ? {
-            facility,
-            greeting: `Zdravo ${user.name},`,
-            body: `${inviter.name} ${inviter.lastName} vas poziva da koristite aplikaciju doma kao ${ROLE_LABEL[user.role] ?? user.role}. Link važi 7 dana.`,
-            action: "Prihvati pozivnicu",
-            url,
-            footer: "Ako ne očekujete ovu pozivnicu, ignorišite poruku.",
-          }
-        : {
-            facility,
-            greeting: `Zdravo ${user.name},`,
-            body: "Uprava doma vam je poslala link za postavljanje nove lozinke. Link važi 24 sata.",
-            action: "Postavi lozinku",
-            url,
-            footer: "Ako niste tražili novu lozinku, javite se upravi doma.",
-          }
-    ),
+    subject: `${facility}: postavite novu lozinku`,
+    replyTo,
+    ...linkEmail({
+      facility,
+      preheader: `Link za novu lozinku važi do ${until}.`,
+      greeting: `Poštovani/a ${user.name},`,
+      body: "Uprava doma vam je poslala link za postavljanje nove lozinke. Posle promene bićete odjavljeni sa svih uređaja.",
+      details: [["Link važi do", until]],
+      action: "Postavi novu lozinku",
+      url,
+      footer: "Link je ličan i može se iskoristiti samo jednom. Ako niste tražili novu lozinku, javite se upravi doma.",
+    }),
   };
 }
 
 /** Izdaje link i šalje ga mejlom ako je moguće; uvek vraća link (admin ga može kopirati) */
-async function sendLink(user: UserDoc, purpose: LinkPurpose, inviter: { name: string; lastName: string }) {
+async function sendLink(user: UserDoc, purpose: LinkPurpose, inviter: Inviter) {
   const { url, expiresAt } = await issueLink(user, purpose);
   let emailSent = false;
   if (user.email && isMailEnabled()) {
-    emailSent = await sendMail({ to: user.email, ...linkMessage(user, purpose, inviter, await facilityName(), url) });
+    emailSent = await sendMail({ to: user.email, ...linkMessage(user, purpose, inviter, await facilityName(), url, expiresAt) });
   }
   return { url, expiresAt, emailSent };
 }
@@ -95,7 +125,7 @@ export const emailExistingLink = async (req: Request, res: Response) => {
     const user = await findByLink(token);
     if (!user || !user.link?.purpose) throw httpError(410, "Link je istekao ili je zamenjen novim. Napravite novi.");
     if (!isMailEnabled()) throw httpError(503, "Slanje mejlova nije podešeno na serveru.");
-    const sent = await sendMail({ to: email, ...linkMessage(user, user.link.purpose as LinkPurpose, req.user, await facilityName(), req.body.url) });
+    const sent = await sendMail({ to: email, ...linkMessage(user, user.link.purpose as LinkPurpose, req.user, await facilityName(), req.body.url, user.link.expiresAt) });
     if (!sent) throw httpError(502, "Mejl nije poslat. Proverite adresu ili pokušajte kasnije.");
     res.json({ success: true, message: `Link je poslat na ${email}.` });
   } catch (err) {
