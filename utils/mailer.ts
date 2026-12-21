@@ -1,5 +1,6 @@
 // Slanje mejlova (pozivnice, nova lozinka) sa naloga doma.
-// SMTP (sopstveni domen, npr. mail.medikalija.rs): SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASSWORD, SMTP_FROM.
+// SMTP (sopstveni domen, npr. mail.medikalija.rs): SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASSWORD, SMTP_FROM
+// (i SMTP_TLS_SERVERNAME kad je SMTP_HOST IP adresa servera).
 // Gmail: GMAIL_USER (npr. dommedikalija@gmail.com) + GMAIL_APP_PASSWORD (lozinka za aplikaciju).
 // Alternativa: RESEND_API_KEY + MAIL_FROM (sopstveni domen).
 // Bez toga mejl se ne šalje — admin tada kopira link iz aplikacije i prosleđuje ga.
@@ -28,7 +29,20 @@ function smtpTransport() {
   const port = Number(process.env.SMTP_PORT) || 465;
   const secureEnv = process.env.SMTP_SECURE?.trim().toLowerCase();
   const secure = secureEnv ? secureEnv === "true" || secureEnv === "1" : port === 465;
-  return nodemailer.createTransport({ host: process.env.SMTP_HOST!.trim(), port, secure, auth: { user: smtpUser(), pass: process.env.SMTP_PASSWORD } });
+  // SMTP_TLS_SERVERNAME: kad se server zove drugačije od imena na sertifikatu (npr. SMTP_HOST je IP adresa
+  // jer mail.domen ide preko Cloudflare-a); sertifikat se i dalje proverava, samo za to ime.
+  const servername = process.env.SMTP_TLS_SERVERNAME?.trim();
+  return nodemailer.createTransport({
+    host: process.env.SMTP_HOST!.trim(),
+    port,
+    secure,
+    auth: { user: smtpUser(), pass: process.env.SMTP_PASSWORD },
+    ...(servername ? { tls: { servername } } : {}),
+    // Kratko čekanje: bolje brza poruka "mejl nije poslat" nego da Vercel prekine zahtev
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
+  });
 }
 const mailTransport = () =>
   (transport ??= useSmtp() ? smtpTransport() : nodemailer.createTransport({ service: "gmail", auth: { user: gmailUser(), pass: gmailPassword() } }));
