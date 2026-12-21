@@ -144,6 +144,13 @@ describe("slanje linka mejlom", () => {
       assert.equal(sent[0]!.from, '"Dom Medikalija" <dommedikalija@gmail.com>');
       assert.equal(sent[0]!.to, "ana@dom.rs");
       assert.ok(sent[0]!.text.includes(body.invite.url));
+      // Poslovni mejl: jasan naslov, uloga i rok važenja, bez automatskih odgovora
+      const mail = sent[0] as unknown as { subject: string; text: string; html: string; headers: Record<string, string> };
+      assert.match(mail.subject, /vas poziva u aplikaciju doma/);
+      assert.match(mail.text, /Uloga: medicinska sestra/);
+      assert.match(mail.text, /Link važi do: \d{2}\.\d{2}\.\d{4}\. u \d{2}:\d{2}/);
+      assert.match(mail.html, /Aktiviraj nalog/);
+      assert.equal(mail.headers["Auto-Submitted"], "auto-generated");
     });
 
     test("link poslat na drugu adresu iz dijaloga", async () => {
