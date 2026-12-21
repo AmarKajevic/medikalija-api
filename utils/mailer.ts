@@ -1,4 +1,5 @@
 // Slanje mejlova (pozivnice, nova lozinka) sa naloga doma.
+// SMTP (sopstveni domen, npr. mail.medikalija.rs): SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASSWORD, SMTP_FROM.
 // Gmail: GMAIL_USER (npr. dommedikalija@gmail.com) + GMAIL_APP_PASSWORD (lozinka za aplikaciju).
 // Alternativa: RESEND_API_KEY + MAIL_FROM (sopstveni domen).
 // Bez toga mejl se ne šalje — admin tada kopira link iz aplikacije i prosleđuje ga.
@@ -7,25 +8,34 @@ import nodemailer from "nodemailer";
 const gmailUser = () => process.env.GMAIL_USER?.trim();
 // Google prikazuje lozinku za aplikaciju u grupama od po 4 slova sa razmacima
 const gmailPassword = () => process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "");
-const useGmail = () => !!gmailUser() && !!gmailPassword();
+const smtpUser = () => process.env.SMTP_USER?.trim();
+const useSmtp = () => !!process.env.SMTP_HOST?.trim() && !!smtpUser() && !!process.env.SMTP_PASSWORD;
+const useGmail = () => !useSmtp() && !!gmailUser() && !!gmailPassword();
 const useResend = () => !!process.env.RESEND_API_KEY && !!process.env.MAIL_FROM;
 
-export const isMailEnabled = () => useGmail() || useResend();
+export const isMailEnabled = () => useSmtp() || useGmail() || useResend();
 
 /** Pošiljalac: "Dom Medikalija <dommedikalija@gmail.com>" */
 function sender(): string {
-  if (!useGmail()) return process.env.MAIL_FROM!;
+  const address = useSmtp() ? process.env.SMTP_FROM?.trim() || smtpUser() : useGmail() ? gmailUser() : null;
+  if (!address) return process.env.MAIL_FROM!;
   const name = process.env.MAIL_FROM_NAME?.trim() || "Dom Medikalija";
-  return `"${name.replace(/"/g, "")}" <${gmailUser()}>`;
+  return `"${name.replace(/"/g, "")}" <${address}>`;
 }
 
-let gmailTransport: nodemailer.Transporter | null = null;
-const gmail = () =>
-  (gmailTransport ??= nodemailer.createTransport({ service: "gmail", auth: { user: gmailUser(), pass: gmailPassword() } }));
+let transport: nodemailer.Transporter | null = null;
+function smtpTransport() {
+  const port = Number(process.env.SMTP_PORT) || 465;
+  const secureEnv = process.env.SMTP_SECURE?.trim().toLowerCase();
+  const secure = secureEnv ? secureEnv === "true" || secureEnv === "1" : port === 465;
+  return nodemailer.createTransport({ host: process.env.SMTP_HOST!.trim(), port, secure, auth: { user: smtpUser(), pass: process.env.SMTP_PASSWORD } });
+}
+const mailTransport = () =>
+  (transport ??= useSmtp() ? smtpTransport() : nodemailer.createTransport({ service: "gmail", auth: { user: gmailUser(), pass: gmailPassword() } }));
 
-/** Za testove: zamena Gmail veze (null = prava veza) */
-export function setMailTransport(transport: nodemailer.Transporter | null) {
-  gmailTransport = transport;
+/** Za testove: zamena SMTP/Gmail veze (null = prava veza) */
+export function setMailTransport(t: nodemailer.Transporter | null) {
+  transport = t;
 }
 
 export interface MailAttachment {
@@ -37,8 +47,8 @@ export interface MailAttachment {
 export async function sendMail({ to, subject, html, text, attachments = [] }: { to: string; subject: string; html: string; text: string; attachments?: MailAttachment[] }): Promise<boolean> {
   if (!isMailEnabled()) return false;
   try {
-    if (useGmail()) {
-      await gmail().sendMail({ from: sender(), to, subject, html, text, attachments });
+    if (useSmtp() || useGmail()) {
+      await mailTransport().sendMail({ from: sender(), to, subject, html, text, attachments });
       return true;
     }
     const res = await fetch("https://api.resend.com/emails", {
