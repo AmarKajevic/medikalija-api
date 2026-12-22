@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import Medicine from "../models/Medicine.js";
 import Articles from "../models/Articles.js"; // ✔ ispravljeno ime modela
 import Patient from "../models/Patient.js";
+import SocialProfile from "../models/SocialProfile.js";
 import authMiddleware from "../middleware/authMiddleware.js";
 import { wordStartQuery } from "../utils/searchRegex.js";
 import { errorMessage } from "../utils/errors.js";
@@ -27,10 +28,15 @@ router.get("/", authMiddleware, async (req: Request, res: Response) => {
     // Socijalni radnik vidi samo pacijente
     const patientsOnly = req.user.role === "social-worker" || req.user.role === "physiotherapist" || req.user.role === "caregiver";
 
+    // Broj dosijea (npr. "12/2026"): socijalni radnik i uprava traže i po njemu
+    const byDossier = /\d/.test(q) && ["social-worker", "admin", "main-nurse"].includes(req.user.role)
+      ? (await SocialProfile.find({ dossierNumber: { $regex: `^${q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, $options: "i" } }).select("patient").limit(10).lean()).map((s) => s.patient)
+      : [];
+
     const [medicines, articles, patients] = await Promise.all([
       patientsOnly ? [] : Medicine.find(byName).sort({ name: 1 }).limit(10).select("_id name quantity familyQuantity"),
       patientsOnly ? [] : Articles.find(byName).sort({ name: 1 }).limit(10).select("_id name quantity familyQuantity"),
-      Patient.find(byPerson).sort({ dischargeDate: 1, lastName: 1 }).limit(10).select("_id name lastName"),
+      Patient.find(byDossier.length ? { $or: [byPerson, { _id: { $in: byDossier } }] } : byPerson).sort({ dischargeDate: 1, lastName: 1 }).limit(10).select("_id name lastName"),
     ]);
 
     const results = [
