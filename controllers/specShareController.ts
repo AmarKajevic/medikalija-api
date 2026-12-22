@@ -13,6 +13,7 @@ import SocialProfile from "../models/SocialProfile.js";
 import GlobalSetting, { DEFAULT_FACILITY, FACILITY_FIELDS } from "../models/GlobalSetting.js";
 import { normalizeTemplate } from "../services/specTemplate.js";
 import SpecPayment from "../models/SpecPayment.js";
+import SpecEmailSend from "../models/SpecEmailSend.js";
 import { paymentSummary } from "../services/payments/payments.js";
 import { activeProvider } from "../services/payments/provider.js";
 import { appUrl, hashToken } from "../services/auth/links.js";
@@ -151,6 +152,36 @@ export const getRecipients = async (req: Request, res: Response) => {
   }
 };
 
+/** Isti mejl istoj adresi ne ide ponovo u ovom roku */
+const RESEND_GUARD_MS = 60_000;
+
+/** Gmail ne razlikuje tačke i "+oznaku" u adresi: ana.anic+dom@gmail.com i anaanic@gmail.com su isto sanduče */
+export function mailboxKey(address: string) {
+  const [local = "", domain = ""] = address.trim().toLowerCase().split("@");
+  if (domain === "gmail.com" || domain === "googlemail.com") return `${local.split("+")[0]!.replace(/\./g, "")}@gmail.com`;
+  return `${local}@${domain}`;
+}
+
+/**
+ * Atomski "rezerviše" slanje: true ako sme da se pošalje (nije poslato u poslednjem minutu).
+ * Dva istovremena zahteva ne mogu oba da prođu (jedinstven indeks).
+ */
+async function claimSend(specification: mongoose.Types.ObjectId, recipient: string) {
+  const now = new Date();
+  try {
+    await SpecEmailSend.init();
+    await SpecEmailSend.findOneAndUpdate(
+      { specification, recipient, sentAt: { $lt: new Date(now.getTime() - RESEND_GUARD_MS) } },
+      { $set: { sentAt: now, createdAt: now } },
+      { upsert: true },
+    );
+    return now;
+  } catch (err) {
+    if ((err as { code?: number }).code === 11000) return null; // već poslato maločas
+    throw err;
+  }
+}
+
 /** POST /api/specification/:id/email — PDF u prilogu + link za pregled, svakom primaocu posebno */
 export const emailSpecification = async (req: Request, res: Response) => {
   try {
@@ -160,7 +191,12 @@ export const emailSpecification = async (req: Request, res: Response) => {
 
     const body: Record<string, unknown> = isObj(req.body) ? req.body : {};
     const rawTo: unknown[] = Array.isArray(body.to) ? body.to : [];
-    const to = [...new Set(rawTo.filter((t): t is string => typeof t === "string").map((t) => t.trim().toLowerCase()).filter(Boolean))];
+    // Bez duplikata, i kad je ista Gmail adresa upisana sa tačkom ili bez nje
+    const seen = new Set<string>();
+    const to = rawTo
+      .filter((t): t is string => typeof t === "string")
+      .map((t) => t.trim().toLowerCase())
+      .filter((t) => t && !seen.has(mailboxKey(t)) && !!seen.add(mailboxKey(t)));
     if (!to.length) return bad(res, "Izaberite ili unesite bar jednu adresu.");
     if (to.length > MAX_RECIPIENTS) return bad(res, `Najviše ${MAX_RECIPIENTS} primalaca odjednom.`);
     const invalid = to.find((t) => !EMAIL.test(t) || t.length > 120);
@@ -209,7 +245,13 @@ export const emailSpecification = async (req: Request, res: Response) => {
     });
 
     const failed: string[] = [];
+    const skipped: string[] = [];
     for (const recipient of to) {
+      const claimed = await claimSend(spec._id as mongoose.Types.ObjectId, mailboxKey(recipient));
+      if (!claimed) {
+        skipped.push(recipient);
+        continue;
+      }
       const ok = await sendMail({
         to: recipient,
         subject: `Specifikacija troškova${who ? ` – ${who}` : ""} – ${period}`,
@@ -217,11 +259,21 @@ export const emailSpecification = async (req: Request, res: Response) => {
         text,
         attachments: [{ filename, content: pdf, contentType: "application/pdf" }],
       });
-      if (!ok) failed.push(recipient);
+      if (!ok) {
+        failed.push(recipient);
+        // Neuspelo slanje ne blokira novi pokušaj
+        await SpecEmailSend.deleteOne({ specification: spec._id, recipient: mailboxKey(recipient), sentAt: claimed });
+      }
     }
-    const sent = to.length - failed.length;
-    if (!sent) return bad(res, "Mejl nije poslat. Pokušajte ponovo kasnije.", 502);
-    res.json({ success: true, sent, failed, message: failed.length ? `Poslato: ${sent}, nije poslato: ${failed.join(", ")}` : sent === 1 ? "Specifikacija je poslata." : `Specifikacija je poslata na ${sent} adrese.` });
+    const sent = to.length - failed.length - skipped.length;
+    if (!sent && failed.length) return bad(res, "Mejl nije poslat. Pokušajte ponovo kasnije.", 502);
+    const already = skipped.length ? `Na ${skipped.join(", ")} je specifikacija već poslata pre manje od minut, pa nije poslata ponovo.` : "";
+    const message = failed.length
+      ? `Poslato: ${sent}, nije poslato: ${failed.join(", ")}`
+      : !sent
+        ? already
+        : `${sent === 1 ? "Specifikacija je poslata." : `Specifikacija je poslata na ${sent} adrese.`}${already ? ` ${already}` : ""}`;
+    res.json({ success: true, sent, failed, skipped, message });
   } catch (err) {
     res.status(500).json({ success: false, message: errorMessage(err) });
   }
