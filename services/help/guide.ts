@@ -218,7 +218,12 @@ Meni "Usluge perionice veša", "Higijenski paket" i "Dodatne fizikalne terapije"
     roles: ["admin", "main-nurse", "social-worker", "doctor"],
     pages: [/^\/social/, /^\/patients\/:id$/, /^\/$/],
     text: `
-- "Početna" socijalnog radnika: "Kasni" (rokovi i podsetnici), "U narednih 7 dana", "Novi prijemi (30 dana)", lista korisnika ("Kliknite na korisnika da otvorite dosije") i "Za uraditi" — procene, individualni planovi, pregledi plana i podsetnici, najhitnije prvo. Završen podsetnik: "Označi kao završeno".
+- "Početna" socijalnog radnika:
+  - Gore su "Novi korisnik" i "Nova beleška", a ispod red "Sledeći korak" — najhitnija obaveza; "Otvori" vodi pravo na taj obrazac.
+  - Lista korisnika ("Kliknite na korisnika da otvorite dosije"), sa rokom koji kasni i dugmadima "Dosije" i "Karton".
+  - "Za uraditi" — procene, individualni planovi, pregledi plana i podsetnici, najhitnije prvo. Završen podsetnik: "Označi kao završeno".
+  - Kad je na redu list praćenja, dugme "Upiši" otvara "Upis u list praćenja" odmah na početnoj, bez odlaska u dosije.
+- Pretraga u gornjoj traci (Ctrl K) nalazi korisnika i po broju dosijea.
 - Rokovi: procena 10 dana od prijema, individualni plan 10 dana od procene, pa pregled plana po roku iz plana; list praćenja na 30 dana. Oznaka "Kasni N dana" pokazuje šta kasni.
 Novi korisnik (socijalni radnik i uprava):
 1. "Korisnici" → "Novi korisnik" (isto dugme je i na "Početna").
@@ -227,12 +232,18 @@ Novi korisnik (socijalni radnik i uprava):
 - Kad se upiše JMBG, sami se popune datum rođenja i pol; za ženski pol pojavljuje se "Devojačko prezime".
 - "Ko plaća smeštaj": izaberite ili ukucajte novu opciju. "Redovna lična primanja (iznos)": samo iznos, npr. 38.500 dinara.
 - "Dodatne usluge" počinju od datuma prijema.
+- Desno je panel "Dokumenta za prijem": dok kucate, vidi se koji su obrasci spremni, a narandžasto šta kom fali ("Nedostaje: …"). Klik na podatak koji fali vodi pravo na to polje.
+- Ime jednog roditelja se ne kuca posebno: uzima se iz "Prezime i ime oca" (ako oca nema — iz imena majke).
+- "Isto lice kao u kontaktima": srodnik iz kontakata jednim klikom postaje podnosilac zahteva, obveznik, staratelj, osoba od poverenja ili poverenik.
 Profil korisnika → "Socijalno" ima tri dela: "Karton", "Dosije", "Beleške":
-- "Karton": podaci korisnika koji idu u sve dokumente ("Izmeni"), "Popunjenost dosijea" i "Istorija izmena".
+- "Karton": podaci korisnika koji idu u sve dokumente ("Izmeni"), "Karton popunjen" (procenat) i "Istorija izmena". Desno je pregled dosijea: "Prijem korisnika" i "Stručni postupak" sa stanjem svakog obrasca; klik na podatak koji fali otvara izmenu na tom polju, a "Word i štampa obrazaca" vodi u dosije.
+- "Kontakt osoba" se menja samo u kartonu ("Porodica i kontakti"); prozor za izmenu pacijenta ima dugme "Otvori karton".
 - "Dosije": gore birate "Prijem korisnika" (zahtev, odluka, izjave, saglasnosti, ugovor) ili "Stručni postupak" (procene, plan, praćenje, prestanak smeštaja). Svaki obrazac je jedan red sa dugmadima:
   - "Word": odmah pravi Word obrazac popunjen podacima korisnika iz kartona; u pregledu "Preuzmi Word" ili "Štampaj". Ako piše "Nedostaje: …", podaci fale — dugme "Dopuni karton".
   - "Napiši" (kod procena, plana i sličnih dokumenata koji se pišu u aplikaciji): popunite, pa "Sačuvaj nacrt" (nastavljate kasnije dugmetom "Nastavi") ili "Zaključi". Zaključen se ispravlja dugmetom "Izmeni" → "Sačuvaj izmene" (izmena se beleži u istoriji); "Novi" pravi novi primerak.
   - "Upiši aktivnost" (list praćenja): upisuje belešku o aktivnosti.
+  - U belešci za list praćenja ima "Gotove rečenice:" — klik dodaje rečenicu u tekst, pa je samo dopunite.
+  - Kod procene, skale, plana i pregleda plana dugme "Prepiši iz prethodnog" prepisuje tekst iz poslednjeg zaključenog dokumenta iste vrste; menjate samo ono što je novo. "Poništi" vraća kako je bilo.
 - "Paket za prijem (.zip)" skida sve obrasce za prijem odjednom. Stariji primerci su pod "Raniji dokumenti".
 - Procena stepena podrške: "Skala za procenu intenziteta podrške", rezultat "Stepen podrške".
 - "Beleške": "Nova beleška" — "Datum", "Vrsta", "Naslov", "Beleška", "Kontakt" i "Podsetnik" (do kada nešto treba uraditi; pojavljuje se na početnoj). Beleška se menja ili briše na tri tačke pored nje.

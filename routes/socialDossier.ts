@@ -19,6 +19,7 @@ import {
   saveProfile,
   updateDocument,
 } from "../controllers/socialDossierController.js";
+import { getOverview } from "../controllers/socialOverviewController.js";
 import { createTemplate, deleteTemplate, downloadTemplate, listTemplates, updateTemplate } from "../controllers/documentTemplateController.js";
 
 const router = express.Router();
@@ -42,6 +43,8 @@ router.post("/documents/:id/reopen", writers, reopenDocument);
 router.delete("/documents/:id", writers, deleteDocument);
 
 router.get("/deadlines", listDeadlines);
+// Početna strana: faze prijema novih korisnika
+router.get("/overview", getOverview);
 router.get("/staff", listStaff);
 router.get("/payer-options", listPayerOptions);
 router.post("/payer-options", writers, addPayerOption);
