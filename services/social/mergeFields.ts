@@ -184,6 +184,19 @@ function maritalLabel(status?: string, sex?: string) {
   return LABELS.marital![status ?? ""] ?? "";
 }
 
+/** Ime iz "Prezime i ime": bez prezimena korisnika, inače bez prve reči (prezimena) */
+function firstNameOf(full: string | null | undefined, lastName: string) {
+  const words = (full ?? "").trim().split(/\s+/).filter(Boolean);
+  const own = words.filter((w) => w.toLocaleLowerCase("sr") !== lastName.trim().toLocaleLowerCase("sr"));
+  if (own.length && own.length < words.length) return own.join(" ");
+  return (words.length > 1 ? words.slice(1) : words).join(" ");
+}
+
+/** Ime jednog roditelja: iz imena oca, pa majke; ranije ručno upisano samo dok oni nisu uneti (isto i u aplikaciji) */
+export function parentFirstName(p: { fatherName?: string | null; motherName?: string | null; parentName?: string | null }, lastName = "") {
+  return firstNameOf(p.fatherName, lastName) || firstNameOf(p.motherName, lastName) || (p.parentName ?? "").trim();
+}
+
 /** dd.mm.gggg. (kalendarski dan, nezavisno od zone) */
 export const fmtDay = (v: Date | string | null | undefined) => {
   const d = normalizeStoredDay(v ?? null);
@@ -251,7 +264,7 @@ export async function buildMergeData(patientId: string, author?: { name: string;
     datum_i_mesto_rodjenja: join(fmtDay(birth), p.birthPlace),
     godine: ageOf(birth),
     mesto_rodjenja: p.birthPlace ?? "",
-    ime_roditelja: p.parentName ?? "",
+    ime_roditelja: parentFirstName(p, patient.lastName),
     pol: LABELS.sex![p.sex ?? ""] ?? "",
     adresa: patient.address ?? "",
     opstina: p.municipality ?? "",
@@ -313,7 +326,7 @@ export async function buildMergeData(patientId: string, author?: { name: string;
   // ── Obrasci postupka smeštaja ──
   const a = p.applicant ?? ({} as NonNullable<typeof p.applicant>);
   const self = applicantIsSelf(a.kind);
-  const parent = p.parentName ?? "";
+  const parent = parentFirstName(p, patient.lastName);
   const docSections = (doc: { sections?: unknown } | null | undefined) => (doc?.sections ?? {}) as Record<string, string>;
   const sectionFields = (prefix: string, doc: { sections?: unknown } | null | undefined) =>
     Object.fromEntries(Object.entries(docSections(doc)).map(([k, v]) => [`${prefix}_${k}`, v ?? ""]));

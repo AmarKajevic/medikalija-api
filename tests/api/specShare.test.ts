@@ -290,6 +290,42 @@ describe("slanje mejlom", () => {
     assert.ok(log, "radnja je u zapisniku");
   });
 
+  test("isti mejl istoj adresi ne ide dva puta (dupli klik, ponovljen ili istovremen zahtev)", async () => {
+    const share = await request(app).post(`/api/specification/${specId}/share`).set(authHeader(admin)).send({ snapshot: snapshot() });
+    const send = (to: string[]) =>
+      request(app).post(`/api/specification/${specId}/email`).set(authHeader(admin)).send({ to, pdf: PDF, fileName: "s.pdf", shareId: share.body.share.id });
+    // Dva istovremena zahteva; Gmail adresa sa tačkom je isto sanduče
+    const [a, b] = await Promise.all([send(["mila.milic@gmail.com", "milamilic@gmail.com"]), send(["MilaMilic@gmail.com"])]);
+    assert.equal(a.status, 200);
+    assert.equal(b.status, 200);
+    assert.equal(sent.length, 1, "samo jedan mejl");
+    assert.equal(a.body.sent + b.body.sent, 1);
+    assert.match((a.body.sent ? b : a).body.message, /već poslata pre manje od minut/);
+    // Druga adresa i dalje prolazi
+    const c = await send(["milamilic@gmail.com", "jova@example.com"]);
+    assert.deepEqual([c.body.sent, c.body.skipped], [1, ["milamilic@gmail.com"]]);
+    assert.equal(sent.length, 2);
+  });
+
+  test("neuspelo slanje ne blokira novi pokušaj", async () => {
+    const share = await request(app).post(`/api/specification/${specId}/share`).set(authHeader(admin)).send({ snapshot: snapshot() });
+    const send = () => request(app).post(`/api/specification/${specId}/email`).set(authHeader(admin)).send({ to: ["neuspeh@example.com"], pdf: PDF, shareId: share.body.share.id });
+    const broken = nodemailer.createTransport({ jsonTransport: true });
+    broken.sendMail = (async () => {
+      throw new Error("server ne odgovara");
+    }) as typeof broken.sendMail;
+    setMailTransport(broken);
+    assert.equal((await send()).status, 502);
+    setMailTransport(null);
+    const transport = nodemailer.createTransport({ jsonTransport: true });
+    const original = transport.sendMail.bind(transport);
+    transport.sendMail = (async (mail: (typeof sent)[number]) => (sent.push(mail), original(mail as never))) as typeof transport.sendMail;
+    setMailTransport(transport);
+    const ok = await send();
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.sent, 1);
+  });
+
   test("odbija neispravne adrese, prilog koji nije PDF i tuđ link", async () => {
     const share = await request(app).post(`/api/specification/${specId}/share`).set(authHeader(admin)).send({ snapshot: snapshot() });
     const send = (body: object) => request(app).post(`/api/specification/${specId}/email`).set(authHeader(admin)).send({ to: ["a@example.com"], pdf: PDF, shareId: share.body.share.id, ...body });
