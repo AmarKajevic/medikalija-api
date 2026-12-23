@@ -12,4 +12,9 @@ test("ime jednog roditelja: iz oca, pa iz majke, a ranije upisano samo kad njih 
   assert.equal(parentFirstName({ parentName: "Milan" }, "Ilić"), "Milan");
   assert.equal(parentFirstName({ fatherName: "Ilić Marko", parentName: "Milan" }, "Ilić"), "Marko", "otac ima prednost nad starim unosom");
   assert.equal(parentFirstName({}, "Ilić"), "");
+  // "Ime Prezime" sa greškom u prezimenu (Kapetaanović) i bez kvačica
+  assert.equal(parentFirstName({ fatherName: "Milomir Kapetaanović" }, "Kapetanović"), "Milomir");
+  assert.equal(parentFirstName({ fatherName: "Milomir Kapetanovic" }, "Kapetanović"), "Milomir");
+  // Drugo prezime u obliku "Ime Prezime": reč na -ić je prezime
+  assert.equal(parentFirstName({ fatherName: "Jovan Petrović" }, "Ilić"), "Jovan");
 });

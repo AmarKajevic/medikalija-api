@@ -153,10 +153,10 @@ export const MERGE_LISTS: MergeListDef[] = [
 const LABELS: Record<string, Record<string, string>> = {
   sex: { M: "muški", Ž: "ženski" },
   marital: { single: "neoženjen / neudata", married: "u braku", partnership: "vanbračna zajednica", divorced: "razveden / razvedena", widowed: "udovac / udovica" },
-  legal: { full: "poslovno sposoban", partial: "delimično lišen poslovne sposobnosti", none: "potpuno lišen poslovne sposobnosti" },
+  legal: { full: "poslovno sposoban", partial: "delimično lišen poslovne sposobnosti", none: "potpuno lišen poslovne sposobnosti", temporary: "pod privremenim starateljstvom" },
   placement: { contract: "ugovor", csr: "rešenje centra za socijalni rad" },
   payer: { resident: "svojom penzijom", family: "porodica", csr: "CSR / opština", mixed: "više platilaca", other: "drugo" },
-  pension: { old_age: "starosna", family: "porodična", disability: "invalidska", foreign: "inostrana", none: "bez penzije", other: "drugo" },
+  pension: { old_age: "starosna", family: "porodična", disability: "invalidska", foreign: "inostrana", none: "bez penzije", tnp: "tuđa nega i pomoć (TNP)", other: "drugo" },
   // Socijalni status (isto polje kao penzija, sa još dve opcije); "drugo" → stari slobodan tekst
   socialStatus: {
     old_age: "penzioner (starosna penzija)",
@@ -166,6 +166,7 @@ const LABELS: Record<string, Record<string, string>> = {
     none: "bez penzije",
     employed: "u radnom odnosu",
     unemployed: "nezaposleno lice",
+    tnp: "korisnik tuđe nege i pomoći (TNP)",
   },
   level: { "1": "I stepen", "2": "II stepen", "3": "III stepen", "4": "IV stepen" },
 };
@@ -185,11 +186,39 @@ function maritalLabel(status?: string, sex?: string) {
 }
 
 /** Ime iz "Prezime i ime": bez prezimena korisnika, inače bez prve reči (prezimena) */
+/** Reč bez velikih slova i kvačica, za poređenje prezimena ("Kapetanović" ≈ "kapetanovic") */
+const plain = (w: string) => w.toLocaleLowerCase("sr").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "dj");
+/** Broj slova koja se razlikuju (Levenštajn), za prezime upisano sa greškom u kucanju */
+function distance(a: string, b: string) {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length]!;
+}
+
+/**
+ * Ime iz "Prezime Ime" ili "Ime Prezime": prezime je reč jednaka prezimenu korisnika (i sa greškom od
+ * jednog-dva slova), inače jedina reč na -ić; ako se ne može odrediti, prva reč je prezime.
+ */
 function firstNameOf(full: string | null | undefined, lastName: string) {
   const words = (full ?? "").trim().split(/\s+/).filter(Boolean);
-  const own = words.filter((w) => w.toLocaleLowerCase("sr") !== lastName.trim().toLocaleLowerCase("sr"));
-  if (own.length && own.length < words.length) return own.join(" ");
-  return (words.length > 1 ? words.slice(1) : words).join(" ");
+  if (words.length < 2) return words.join(" ");
+  const last = plain(lastName.trim());
+  const rest = (i: number) => words.filter((_, j) => j !== i).join(" ");
+  if (last) {
+    const exact = words.findIndex((w) => plain(w) === last);
+    if (exact >= 0) return rest(exact);
+    if (last.length >= 5) {
+      const near = words.findIndex((w) => distance(plain(w), last) <= 2);
+      if (near >= 0) return rest(near);
+    }
+  }
+  const ic = words.map((w, i) => (/i[cć]$/i.test(w) ? i : -1)).filter((i) => i >= 0);
+  if (ic.length === 1) return rest(ic[0]!);
+  return words.slice(1).join(" ");
 }
 
 /** Ime jednog roditelja: iz imena oca, pa majke; ranije ručno upisano samo dok oni nisu uneti (isto i u aplikaciji) */
@@ -248,7 +277,9 @@ export async function buildMergeData(patientId: string, author?: { name: string;
   const birth = normalizeStoredDay(patient.dateOfBirth ?? null);
   const contacts = p.contacts ?? [];
   const primary = contacts.find((c) => c.emergency) ?? contacts[0];
-  const contactLine = (c?: { name: string; relation?: string; phone?: string }) => (c ? join(c.name, c.relation, c.phone) : "");
+  // Oba broja telefona srodnika, npr. "064 111, 011 222"
+  const phones = (c?: { phone?: string | null; phone2?: string | null }) => join(c?.phone, c?.phone2);
+  const contactLine = (c?: { name: string; relation?: string; phone?: string; phone2?: string }) => (c ? join(c.name, c.relation, phones(c)) : "");
   const g = p.guardian;
   const sections = (assessment?.sections ?? {}) as Record<string, string>;
   const section = (key: string) => sections[key] ?? "";
@@ -456,10 +487,10 @@ export async function buildMergeData(patientId: string, author?: { name: string;
 
   const lists = {
     kontakti: contacts.map((c) => ({
-      kontakt_red: join(c.name, c.relation, c.address, c.phone),
+      kontakt_red: join(c.name, c.relation, c.address, phones(c)),
       kontakt_ime: c.name,
       kontakt_srodstvo: c.relation ?? "",
-      kontakt_telefon: c.phone ?? "",
+      kontakt_telefon: phones(c),
       kontakt_email: c.email ?? "",
       kontakt_adresa: c.address ?? "",
       kontakt_napomena: c.note ?? "",

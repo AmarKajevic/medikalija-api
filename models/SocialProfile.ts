@@ -6,7 +6,7 @@ import mongoose, { type InferSchemaType } from "mongoose";
 
 export const SEX = ["", "M", "Ž"] as const;
 export const MARITAL_STATUS = ["", "single", "married", "partnership", "divorced", "widowed"] as const;
-export const LEGAL_CAPACITY = ["", "full", "partial", "none"] as const;
+export const LEGAL_CAPACITY = ["", "full", "partial", "none", "temporary"] as const;
 export const PLACEMENT_BASIS = ["", "contract", "csr"] as const;
 /** Stari izbori (ključevi); novi zapisi čuvaju sam tekst izbora, npr. "svojom penzijom + porodica" */
 export const PAYERS = ["", "resident", "family", "csr", "mixed", "other"] as const;
@@ -27,7 +27,7 @@ export const PAYER_OPTIONS = [
   "staratelj + CSR / opština",
 ] as const;
 /** Socijalni status (ranije "Penzija"): vrsta penzije, u radnom odnosu ili nezaposleno lice */
-export const PENSION_TYPES = ["", "old_age", "family", "disability", "foreign", "none", "employed", "unemployed", "other"] as const;
+export const PENSION_TYPES = ["", "old_age", "family", "disability", "foreign", "none", "employed", "unemployed", "tnp", "other"] as const;
 /** Ko podnosi zahtev i potpisuje izjave/ugovor: sam korisnik (i "u dogovoru sa srodnikom") ili
  *  srodnik (i "u dogovoru sa korisnikom") / staratelj / drugo lice */
 export const APPLICANT_KINDS = ["", "self", "self_relative", "relative", "relative_self", "guardian", "other"] as const;
@@ -49,6 +49,8 @@ const contactSchema = new mongoose.Schema(
     name: { type: String, trim: true, required: true, maxlength: 120 },
     relation: str(60),
     phone: str(60),
+    /** Drugi broj telefona (srodnik često ima dva) */
+    phone2: str(60),
     email: str(120),
     address: str(200),
     /** Obaveštava se u hitnim slučajevima */
