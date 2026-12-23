@@ -25,22 +25,22 @@ const ALL: GuideRole[] = ["admin", "main-nurse", "nurse", "doctor", "social-work
 /** Meni sa leve strane, po ulozi — isto kao src/app/navigation.tsx u frontendu */
 const MENU: Record<GuideRole, string> = {
   admin:
-    '"Početna", "Korisnici", "Fizikalna terapija", "Za odobrenje", "Aktivnosti osoblja", "Kalendar", "Obaveštenja"; grupa Ambulanta: "Lekarski izveštaji"; grupa Socijalni rad: "Socijalni karton"; grupa Usluge: "Usluge perionice veša", "Higijenski paket", "Dodatne fizikalne terapije"; grupa Zalihe: "Lekovi", "Potrošni materijali", "Porodične zalihe", "Rezerva lekova"; grupa Medicina: "Analize", "Kombinacije analiza", "Kombinacije stavki", "Šabloni i cene"; grupa Tim: "Dnevnik nege", "Osoblje", "Podešavanja".',
+    '"Početna", "Korisnici", "Fizikalna terapija", "Za odobrenje", "Aktivnosti osoblja", "Kalendar", "Obaveštenja"; grupa Službe: "Lekarski izveštaji", "Socijalni karton", "Dodatne usluge" (kartice: perionica veša, higijenski paket, dodatne fizikalne terapije); grupa Zalihe: "Lekovi", "Potrošni materijali", "Rezerva lekova"; grupa Šifarnici: "Kombinacije" (kartice "Kombinacije stavki" i "Kombinacije analiza"), "Šabloni i cene" (sve cene, i analize); grupa Tim: "Dnevnik nege", "Osoblje", "Podešavanja". Porodične zalihe nisu u meniju: vode se na profilu korisnika (dugme "Porodične zalihe" u traci "Dodaj za korisnika" i kartica "Porodične zalihe"). Grupe Zalihe i Tim su podrazumevano skupljene (pored naslova je broj stavki): klik na naslov grupe je otvara ili skuplja, a meni pamti izbor. Grupa u kojoj je otvorena stranica je uvek otvorena.',
   "main-nurse":
-    '"Početna", "Korisnici", "Fizikalna terapija", "Za odobrenje", "Aktivnosti osoblja", "Kalendar", "Obaveštenja"; grupa Ambulanta: "Lekarski izveštaji"; grupa Socijalni rad: "Socijalni karton"; grupa Zalihe: "Lekovi", "Potrošni materijali", "Porodične zalihe", "Rezerva lekova"; grupa Medicina: "Analize", "Kombinacije analiza", "Šabloni i cene"; grupa Tim: "Dnevnik nege", "Osoblje". (Glavna sestra NEMA "Kombinacije stavki", "Podešavanja" ni grupu Usluge — to ima administrator.)',
-  nurse: '"Početna", "Korisnici", "Rad doktora", "Kalendar", "Lekarski izveštaji", "Potrošni materijali", "Porodične zalihe".',
-  doctor: '"Početna", "Korisnici", "Kalendar", "Lekarski izveštaji", "Socijalni karton".',
+    '"Početna", "Korisnici", "Fizikalna terapija", "Za odobrenje", "Aktivnosti osoblja", "Kalendar", "Obaveštenja"; grupa Službe: "Lekarski izveštaji", "Socijalni karton"; grupa Zalihe: "Lekovi", "Potrošni materijali", "Rezerva lekova"; grupa Šifarnici: "Kombinacije" (kombinacije analiza), "Šabloni i cene" (i cene analiza); grupa Tim: "Dnevnik nege", "Osoblje". Porodične zalihe nisu u meniju: vode se na profilu korisnika (dugme "Porodične zalihe" u traci "Dodaj za korisnika" i kartica "Porodične zalihe"). Grupe Zalihe i Tim su podrazumevano skupljene (pored naslova je broj stavki): klik na naslov grupe je otvara ili skuplja, a meni pamti izbor. Grupa u kojoj je otvorena stranica je uvek otvorena. (Glavna sestra NEMA "Kombinacije stavki", "Podešavanja" ni "Dodatne usluge" — to ima administrator.)',
+  nurse: '"Početna", "Korisnici", "Rad doktora", "Kalendar"; grupa Službe: "Lekarski izveštaji"; grupa Zalihe: "Potrošni materijali". Porodične zalihe nisu u meniju: vode se na profilu korisnika (dugme "Porodične zalihe" u traci "Dodaj za korisnika" i kartica "Porodične zalihe").',
+  doctor: '"Početna", "Korisnici", "Kalendar"; grupa Službe: "Lekarski izveštaji", "Socijalni karton".',
   "social-worker":
-    '"Početna", "Korisnici", "Kalendar", "Socijalni karton"; grupa Usluge: "Usluge perionice veša", "Higijenski paket", "Dodatne fizikalne terapije".',
+    '"Početna", "Korisnici", "Kalendar"; grupa Službe: "Socijalni karton", "Dodatne usluge" (kartice: perionica veša, higijenski paket, dodatne fizikalne terapije).',
   physiotherapist: '"Početna", "Korisnici", "Fizikalna terapija", "Kalendar".',
   caregiver: '"Početna", "Korisnici", "Kalendar".',
 };
 
 /** Kartice na profilu korisnika, po ulozi — isto kao tabsFor u PatientPage.tsx */
 const PROFILE_TABS: Record<GuideRole, string> = {
-  admin: 'kartice "Pregled", "Nega", "Lekarski izveštaj", "Socijalno" i "Fizikalna terapija"',
-  "main-nurse": 'kartice "Pregled", "Nega", "Lekarski izveštaj", "Socijalno" i "Fizikalna terapija"',
-  nurse: 'kartice "Nega" (otvara se prva) i "Lekarski izveštaj"',
+  admin: 'kartice "Pregled", "Nega", "Porodične zalihe", "Lekarski izveštaj", "Socijalno" i "Fizikalna terapija"',
+  "main-nurse": 'kartice "Pregled", "Nega", "Porodične zalihe", "Lekarski izveštaj", "Socijalno" i "Fizikalna terapija"',
+  nurse: 'kartice "Nega" (otvara se prva), "Lekarski izveštaj" i "Porodične zalihe"',
   doctor: 'kartice "Lekarski izveštaj" (otvara se prva), "Nega" (samo pregled) i "Socijalno" (samo čitanje)',
   "social-worker": 'samo deo "Socijalno" (bez drugih kartica)',
   physiotherapist: 'samo deo "Fizikalna terapija" (bez drugih kartica)',
@@ -97,8 +97,8 @@ Lista ("Korisnici" u meniju):
 - Uprava i socijalni radnik imaju gore dugme "Novi korisnik" i "Obriši duplikate" (briše dvaput unete korisnike bez ikakvih podataka; ostaje onaj sa dokumentacijom).
 - Socijalni radnik i uprava vide i kolonu "Broj dosijea" i mogu da traže po broju dosijea.
 Profil korisnika:
-- Gore je zaglavlje: ime, "Prijem", "Adresa", "Kontakt". Ispod je "Osnovno o korisniku" (pokretljivost, cena smeštaja iz ugovora, usluge perionice, higijenski paket, dodatne fizikalne terapije).
-- Dugme "Više" u zaglavlju otvara meni (šta vidite zavisi od uloge): "Porodično stanje" (uprava i sestre), "Izmeni podatke", "Raspored perioda (20 godina)" i "Otpusti pacijenta" (uprava i socijalni radnik), "Istorija specifikacija" (uprava).
+- Gore je zaglavlje: ime, "Prijem", "Adresa", "Kontakt". Ispod je traka "Dodaj za korisnika": dugmad za sve što se upisuje tom korisniku (koja dugmad vidite zavisi od uloge — npr. usluge perionice, higijenski paket, fizikalna terapija, lekarski izveštaj, socijalna beleška, termin). Svako dugme otvara unos baš za tog korisnika (ne bira se iz liste); otpuštenom korisniku traka se ne prikazuje. Ispod trake je "Osnovno o korisniku" (pokretljivost, cena smeštaja iz ugovora, usluge perionice, higijenski paket, dodatne fizikalne terapije).
+- Dugme "Više" u zaglavlju otvara meni (šta vidite zavisi od uloge): "Izmeni podatke", "Raspored perioda (20 godina)" i "Otpusti pacijenta" (uprava i socijalni radnik), "Istorija specifikacija" (uprava).
 - Otpušten korisnik: umesto toga stoji dugme "Ponovni prijem" (uprava i socijalni radnik). Novi unosi za otpuštenog nisu mogući.`,
   },
   {
@@ -129,15 +129,17 @@ Upisuju medicinska sestra i negovateljica, na profilu korisnika:
   {
     title: "Porodične zalihe",
     roles: ["admin", "main-nurse", "nurse"],
-    pages: [/^\/family-stock/],
+    pages: [/^\/patients\/:id$/],
     text: `
 Lekovi i potrošni materijal koje porodica donosi korisniku. Troše se prvi i ne naplaćuju se.
-1. Meni "Porodične zalihe".
-2. Gore "Prikaz i unos za:" → "Pacijent": izaberite korisnika.
-3. U delu "Novi unos" ("Šta je porodica donela?") izaberite "Lek" ili "Potrošni materijal", pa stavku iz liste (mora postojati u šifarniku doma).
-4. Upišite "Pakovanja" i/ili "Pojedinačno" i kliknite "Dodaj … kom.".
+1. Otvorite profil korisnika ("Korisnici" → klik na korisnika, ili pretraga gore). Porodične zalihe nisu u meniju.
+- Brz unos: u traci "Dodaj za korisnika" dugme "Porodične zalihe" (uprava i sestre; uprava i "Dodaj" na kartici "Porodične zalihe" na "Pregled", gde se vidi i šta je porodica donela) — prozor se zatvara posle unosa.
+- Sve zalihe sa ispravkama i rezervom: kartica "Porodične zalihe" na profilu.
+2. U delu "Novi unos" ("Šta je porodica donela?") izaberite "Lek" ili "Potrošni materijal", pa stavku iz liste (mora postojati u šifarniku doma).
+3. Upišite "Pakovanja" i/ili "Pojedinačno" i kliknite "Dodaj … kom.".
 - Desno je "Trenutno porodično stanje" (kartice "Lekovi" i "Potrošni materijal"). Na redu: "Ispravi količinu", "Ukloni" (količina se briše) ili "U rezervu" (prebacuje se u "Rezerva lekova").
-- Isto stanje se vidi i na profilu korisnika: "Više" → "Porodično stanje".
+- Uprava na istoj kartici vidi i "U rezervi": lekovi tog korisnika u rezervi, sa "Vrati" (korisniku ili "Na stanje doma") i "Otpiši iz rezerve" (tri tačke).
+- Otpuštenom korisniku nema novog unosa, ali preostale lekove možete prebaciti "U rezervu".
 - Kad se korisniku da lek ili materijal, prvo se uzima porodično stanje, a tek ostatak sa stanja doma (i samo taj ostatak se naplaćuje).`,
   },
   {
@@ -153,7 +155,7 @@ Lekovi i potrošni materijal koje porodica donosi korisniku. Troše se prvi i ne
 - Izmena ili brisanje: tri tačke na kraju reda → "Izmeni" / "Obriši".
 - "Razvrstaj lekove": označite lekove i prebacite ih u drugu vrstu (u specifikaciji je svaka vrsta posebna grupa).
 - Klik na red otvara stranicu leka ili materijala ("Na stanju", "Pakovanja", "Cena po jedinici").
-- "Rezerva lekova" (uprava): lekovi skinuti sa porodičnog stanja (npr. posle otpusta). Na redu "Vrati" (porodici ili "Na stanje doma") ili "Otpiši" (trajno, npr. istekao rok). Filter po pacijentu.`,
+- "Rezerva lekova" (uprava): lekovi skinuti sa porodičnog stanja (npr. posle otpusta). Na redu "Vrati" (porodici ili "Na stanje doma") ili "Otpiši" (trajno, npr. istekao rok). Filter po pacijentu. Rezerva jednog korisnika je i na njegovom profilu, kartica "Porodične zalihe" → "U rezervi".`,
   },
   {
     title: "Za odobrenje i Dnevnik nege (uprava)",
@@ -179,9 +181,9 @@ Otvaranje:
 Dodavanje stavki — levo "Dodaj u specifikaciju" → "Šta dodajete":
 - "Lek", "Potrošni materijal", "Stručne usluge", "Analize", "Nega", "Fizikalna terapija", "Drugi trošak" ili "Kombinacija". Izaberite, popunite polja ispod i kliknite dugme za dodavanje (npr. "Dodaj lek", "Dodaj trošak", "Dodaj u specifikaciju").
 - Lek / materijal: izaberite stavku, količinu (ili "Kalkulator doze"), i odakle: "Sa porodičnog stanja (ne naplaćuje se)" ili "Sa stanja doma".
-- "Analize": dodaje se kombinacija analiza (pravi je uprava u "Kombinacije analiza").
+- "Analize": dodaje se kombinacija analiza (pravi je uprava u "Kombinacije" → "Kombinacije analiza").
 - "Drugi trošak": "Iz cenovnika" ili "Unesi ručno" (opis i iznos).
-- "Kombinacija": unapred složena grupa stavki jednim klikom; upisuje se kao JEDNA stavka "Naziv - A + B + C". Ima pretragu po nazivu, leku ili materijalu. Kombinacije pravi administrator u "Kombinacije stavki".
+- "Kombinacija": unapred složena grupa stavki jednim klikom; upisuje se kao JEDNA stavka "Naziv - A + B + C". Ima pretragu po nazivu, leku ili materijalu. Kombinacije pravi administrator u "Kombinacije" → "Kombinacije stavki".
 Desno su dodate stavke po grupama:
 - "Izmeni količinu" (klik na količinu ili olovku).
 - Količina ili sadržaj KOMBINACIJE u specifikaciji ne može da se menja: kliknite "Ukloni stavku" (korpa) kod kombinacije, pa je dodajte ponovo ("Kombinacija") sa onim što treba.
@@ -198,18 +200,19 @@ Ostalo u prozoru:
 - Porodica može da plati preko QR koda na PDF-u (NBS IPS) — kod se uključuje u "Podešavanja" → "Specifikacija".`,
   },
   {
-    title: "Usluge: perionica veša, higijenski paket, dodatne fizikalne terapije",
+    title: "Dodatne usluge: perionica veša, higijenski paket, dodatne fizikalne terapije",
     roles: ["admin", "main-nurse", "social-worker"],
     pages: [/^\/laundry/, /^\/hygiene-packages/, /^\/physio-extras/],
     text: `
-Meni "Usluge perionice veša", "Higijenski paket" i "Dodatne fizikalne terapije" (administrator i socijalni radnik):
+Meni "Dodatne usluge" (administrator i socijalni radnik), gore kartice "Usluge perionice veša", "Higijenski paket" i "Dodatne fizikalne terapije":
+- Za jednog korisnika najbrže je sa njegovog profila: u "Osnovno o korisniku" pored usluge dugme "Dodaj" — bez biranja korisnika.
 1. Levo "Novi unos": "Korisnik" (kucajte ime), paket iz liste, "Datum početka korišćenja".
 2. "Od koga je": od doma (naplaćuje se u specifikaciji) ili od porodice / srodnika / staratelja (samo se beleži; "Ko tačno", npr. ćerka).
 3. "Naplaćuje se svakog meseca": usluga se sama upisuje u svaki period dok je uprava ne obustavi. Isključite za jednokratnu uslugu.
 4. "Sačuvaj". Desno su "Poslednji unosi"; "Obriši unos" briše greškom unet.
 - Dodatne fizikalne terapije: upisuje se "Koliko puta nedeljno".
 - Unos "od doma" koji upiše socijalni radnik odobrava uprava u "Za odobrenje".
-- Ponuđeni paketi (naziv i cena) dodaju se dole, "Nova opcija" → "Dodaj".
+- Paketi i cene perionice i higijenskog paketa su u "Šabloni i cene" → "Perionica veša" / "Higijenski paket" (administrator): "Nova opcija", "Cena (RSD)" → "Dodaj"; olovka menja, korpa briše. Varijante dodatne fizikalne (bez cene) dodaju se na kartici "Dodatne fizikalne terapije", "Nova opcija" → "Dodaj".
 - Obustava mesečne usluge (uprava): dugme "Obustavi" i datum kada je korisnik prestao da koristi uslugu.
 - Sa profila korisnika: u "Osnovno o korisniku" pored usluge dugme "Dodaj" (paket i datum početka).`,
   },
@@ -306,7 +309,7 @@ Novi događaj:
   {
     title: "Šabloni, cene i kombinacije (uprava)",
     roles: MANAGERS,
-    pages: [/^\/templates/, /^\/analyses/, /^\/combinations/, /^\/bundles/],
+    pages: [/^\/templates/, /^\/combinations/, /^\/bundles/],
     text: `
 "Šabloni i cene" ima sekcije (levo ili gore):
 - "Nega" — "Šabloni nege": gotovi tekstovi koje sestre biraju pri unosu dijagnoze/učinka rada ("Novi šablon": naziv i tekst).
@@ -315,8 +318,10 @@ Novi događaj:
 - "Kalendar" — "Nazivi događaja" za padajuću listu ("Novi naziv").
 - "Smeštaj" — "Cene smeštaja" ("Nova cena": naziv npr. „30 dana”, cena u evrima), nazivi i napomene za vanstandardni smeštaj.
 - "Stručne usluge" i "Drugi troškovi" — cenovnici za specifikaciju ("Nova usluga", "Novi trošak"). "Sakrij iz specifikacije" privremeno skida stavku iz ponude; "Vrati u ponudu".
-Ostalo u grupi Medicina:
-- "Analize": šifarnik i cene ("Nova analiza").
+- "Analize" — šifarnik laboratorijskih analiza i cena ("Nova analiza"; klik na red menja).
+- "Perionica veša" i "Higijenski paket" (administrator) — paketi i cene ("Nova opcija", "Cena (RSD)", "Dodaj").
+Sve što ima cenu podešava se ovde (osim cena lekova i materijala, koje su u "Lekovi" i "Potrošni materijali").
+Meni "Kombinacije" (jedna stranica; administrator ima kartice "Kombinacije stavki" i "Kombinacije analiza", glavna sestra samo kombinacije analiza):
 - "Kombinacije analiza": grupe analiza za specifikaciju ("Nova kombinacija": "Grupa", "Naziv kombinacije", izbor analiza, "Dodaj kombinaciju").
 - "Kombinacije stavki" (samo administrator): "Nova kombinacija" → "Naziv" → stavke jednu po jednu ("Vrsta", "Stavka", "Količina", "Dodaj stavku") → sačuvajte. U specifikaciji se dodaje jednim klikom ("Kombinacija").`,
   },
@@ -346,7 +351,7 @@ Ostalo u grupi Medicina:
 const PROFILE_TITLE = "Profil korisnika — šta vi vidite";
 
 const ROLE_HOME: Partial<Record<GuideRole, string>> = {
-  nurse: '"Početna" sestre: "Moji nedavni unosi", brzi linkovi "Pacijenti", "Porodične zalihe", "Potrošni materijal", i događaji u narednih 7 dana.',
+  nurse: '"Početna" sestre: "Moji nedavni unosi", brzi linkovi "Pacijenti" i "Potrošni materijal" (porodične zalihe su na profilu korisnika), i događaji u narednih 7 dana.',
   caregiver: 'Negu upisujete na profilu korisnika: meni "Korisnici" → klik na korisnika.',
   physiotherapist: '"Početna" fizioterapeuta odmah otvara "Fizikalna terapija" (unos terapije).',
 };

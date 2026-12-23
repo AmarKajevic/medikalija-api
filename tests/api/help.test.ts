@@ -60,7 +60,12 @@ describe("pomoćnik", () => {
     assert.match(guideFor("nepoznata"), /Osnovno o aplikaciji/);
     // Meni i kartice profila po ulozi
     assert.match(guideFor("nurse"), /"Rad doktora"/);
-    assert.match(guideFor("nurse"), /kartice "Nega" \(otvara se prva\) i "Lekarski izveštaj"/);
+    assert.match(guideFor("nurse"), /kartice "Nega" \(otvara se prva\), "Lekarski izveštaj" i "Porodične zalihe"/);
+    // Porodične zalihe: uprava ih vodi na profilu (kartica "Zalihe"), meni je kraći
+    assert.match(guideFor("admin"), /kartice "Pregled", "Nega", "Porodične zalihe"/);
+    assert.match(guideFor("admin"), /"Dodatne usluge"/);
+    assert.doesNotMatch(guideFor("admin"), /grupa Zalihe: "Lekovi", "Potrošni materijali", "Porodične zalihe"/);
+    assert.match(guideFor("nurse"), /"Dodaj za korisnika"/);
     assert.doesNotMatch(guideFor("main-nurse"), /## Podešavanja/);
     assert.match(guideFor("admin"), /## Podešavanja/);
     assert.doesNotMatch(guideFor("caregiver"), /Porodične zalihe/);
