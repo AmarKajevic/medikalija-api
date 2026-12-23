@@ -92,7 +92,7 @@ Aplikacija služi za vođenje doma za stara lica: korisnici (pacijenti) na smeš
     pages: [/^\/patients/],
     text: `
 Lista ("Korisnici" u meniju):
-- Gore su filteri "Na smeštaju", "Otpušteni" i "Svi", i polje za pretragu. Klik na red otvara profil korisnika.
+- Gore su filteri "Na smeštaju", "Otpušteni" i "Svi", i polje za pretragu. Socijalni radnik i uprava imaju i "U pripremi": korisnici bez broja dosijea; čim se upiše broj dosijea, korisnik prelazi u "Na smeštaju". Broj se upisuje odmah iz liste: dugme "Upiši" u koloni "Broj dosijea" (ili tri tačke → "Upiši broj dosijea"); na "Početna" dugme "+ Broj dosijea". Isti broj ne mogu imati dva korisnika. Klik na red otvara profil korisnika. Na profilu je zaglavlje zeleno za korisnike na smeštaju, a sivo za otpuštene.
 - Na kraju reda su tri tačke ("Akcije"): "Otvori profil"; upravi i socijalnom radniku još "Otpusti pacijenta" i "Obriši korisnika" (samo za korisnika unetog greškom, bez dokumentacije); administratoru i socijalnom radniku "Trajno obriši korisnika" (traži da se ukuca ime i prezime).
 - Uprava i socijalni radnik imaju gore dugme "Novi korisnik" i "Obriši duplikate" (briše dvaput unete korisnike bez ikakvih podataka; ostaje onaj sa dokumentacijom).
 - Socijalni radnik i uprava vide i kolonu "Broj dosijea" i mogu da traže po broju dosijea.
@@ -220,24 +220,26 @@ Meni "Usluge perionice veša", "Higijenski paket" i "Dodatne fizikalne terapije"
     text: `
 - "Početna" socijalnog radnika:
   - Gore su "Novi korisnik" i "Nova beleška", a ispod red "Sledeći korak" — najhitnija obaveza; "Otvori" vodi pravo na taj obrazac.
-  - Lista korisnika ("Kliknite na korisnika da otvorite dosije"), sa rokom koji kasni i dugmadima "Dosije" i "Karton".
+  - Lista korisnika ("Kliknite na korisnika da otvorite dosije"), sa rokom koji kasni i dugmadima "Dosije" i "Karton". Prvo su korisnici sa brojem dosijea, pa ispod "U pripremi — bez broja dosijea".
   - "Za uraditi" — procene, individualni planovi, pregledi plana i podsetnici, najhitnije prvo. Završen podsetnik: "Označi kao završeno".
   - Kad je na redu list praćenja, dugme "Upiši" otvara "Upis u list praćenja" odmah na početnoj, bez odlaska u dosije.
 - Pretraga u gornjoj traci (Ctrl K) nalazi korisnika i po broju dosijea.
 - Rokovi: procena 10 dana od prijema, individualni plan 10 dana od procene, pa pregled plana po roku iz plana; list praćenja na 30 dana. Oznaka "Kasni N dana" pokazuje šta kasni.
 Novi korisnik (socijalni radnik i uprava):
 1. "Korisnici" → "Novi korisnik" (isto dugme je i na "Početna").
-2. Kartice "Osnovni podaci", "Detaljni podaci", "Socijalno-zdravstveni podaci", "Dodatne usluge". Obavezni su samo "Ime", "Prezime" i "Datum prijema" (od njega se računaju periodi od 30 dana); ostalo se dopunjava kasnije.
+2. Prva kartica je "Socijalno-anamnestički podaci" (list DS-2) — sa njom počinje unos i ti podaci se sami prepisuju u sve obrasce. Zatim "Prijem i ugovor" (podnosilac zahteva, obveznik, ugovor, osoba od poverenja; na kraju "Upisuje se naknadno": "Broj ugovora" i "Datum ugovora") i "Dodatne usluge". Obavezni su samo prezime, ime i "Datum prijema u dom:" (od njega se računaju periodi od 30 dana); pored njega je "Broj dosijea:" (može i kasnije). Ostalo se dopunjava kasnije.
+- Srodniku se mogu upisati dva broja telefona ("Drugi telefon"); oba idu u obrasce.
 3. "Sačuvaj korisnika". Nesačuvan unos ostaje zapamćen na tom računaru ("Počni ispočetka" ga briše).
-- Kad se upiše JMBG, sami se popune datum rođenja i pol; za ženski pol pojavljuje se "Devojačko prezime".
+- Kad se upiše JMBG, sami se popune datum rođenja i pol. Mesto i adresu prepišite sa lične karte (iz broja lične karte se ne mogu dobiti).
+- "9. Školska sprema:" bira se iz liste (bez škole, OŠ, SSS, VSS). U "10. Socijalni status:" postoji i TNP (tuđa nega i pomoć); u poslovnoj sposobnosti i "privremeno starateljstvo".
 - "Ko plaća smeštaj": izaberite ili ukucajte novu opciju. "Redovna lična primanja (iznos)": samo iznos, npr. 38.500 dinara.
 - "Dodatne usluge" počinju od datuma prijema.
 - Desno je panel "Dokumenta za prijem": dok kucate, vidi se koji su obrasci spremni, a narandžasto šta kom fali ("Nedostaje: …"). Klik na podatak koji fali vodi pravo na to polje.
 - Ime jednog roditelja se ne kuca posebno: uzima se iz "Prezime i ime oca" (ako oca nema — iz imena majke).
 - "Isto lice kao u kontaktima": srodnik iz kontakata jednim klikom postaje podnosilac zahteva, obveznik, staratelj, osoba od poverenja ili poverenik.
 Profil korisnika → "Socijalno" ima tri dela: "Karton", "Dosije", "Beleške":
-- "Karton": podaci korisnika koji idu u sve dokumente ("Izmeni"), "Karton popunjen" (procenat) i "Istorija izmena". Desno je pregled dosijea: "Prijem korisnika" i "Stručni postupak" sa stanjem svakog obrasca; klik na podatak koji fali otvara izmenu na tom polju, a "Word i štampa obrazaca" vodi u dosije.
-- "Kontakt osoba" se menja samo u kartonu ("Porodica i kontakti"); prozor za izmenu pacijenta ima dugme "Otvori karton".
+- "Karton": podaci korisnika koji idu u sve dokumente ("Izmeni karton" — iste kartice kao kod novog korisnika: "Socijalno-anamnestički podaci" i "Prijem i ugovor", gde je i osnov prestanka smeštaja), "Karton popunjen" (procenat) i "Istorija izmena". Šta fali stoji u narandžastoj traci "Nedostaje u kartonu": klik na podatak otvara izmenu tačno na tom polju (izmene po odeljcima više nema). Desno je pregled dosijea: "Prijem korisnika" i "Stručni postupak" sa stanjem svakog obrasca; klik na podatak koji fali otvara izmenu na tom polju, a "Word i štampa obrazaca" vodi u dosije.
+- "Kontakt osoba" se menja samo u kartonu ("Izmeni karton" → lica koja posećuju korisnika i "Koga obavestiti u slučaju bolesti-smrti:"); prozor za izmenu pacijenta ima dugme "Otvori karton".
 - "Dosije": gore birate "Prijem korisnika" (zahtev, odluka, izjave, saglasnosti, ugovor) ili "Stručni postupak" (procene, plan, praćenje, prestanak smeštaja). Svaki obrazac je jedan red sa dugmadima:
   - "Word": odmah pravi Word obrazac popunjen podacima korisnika iz kartona; u pregledu "Preuzmi Word" ili "Štampaj". Ako piše "Nedostaje: …", podaci fale — dugme "Dopuni karton".
   - "Napiši" (kod procena, plana i sličnih dokumenata koji se pišu u aplikaciji): popunite, pa "Sačuvaj nacrt" (nastavljate kasnije dugmetom "Nastavi") ili "Zaključi". Zaključen se ispravlja dugmetom "Izmeni" → "Sačuvaj izmene" (izmena se beleži u istoriji); "Novi" pravi novi primerak.

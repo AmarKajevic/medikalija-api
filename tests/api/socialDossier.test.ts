@@ -318,6 +318,27 @@ describe("Word šabloni", () => {
     assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.socijalni_status, "nezaposleno lice");
     await as(social).patch(profileUrl(), { profile: { pensionType: "employed" } });
     assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.socijalni_status, "u radnom odnosu");
+    // TNP (tuđa nega i pomoć) i privremeno starateljstvo
+    await as(social).patch(profileUrl(), { profile: { pensionType: "tnp", legalCapacity: "temporary", education: "Srednja stručna sprema (SSS)" } });
+    const tnp = (await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields;
+    assert.equal(tnp.socijalni_status, "korisnik tuđe nege i pomoći (TNP)");
+    // Osnov osiguranja se upisuje ručno (broj), nezavisno od socijalnog statusa
+    assert.equal(tnp.osiguranje_osnov, "");
+    await as(social).patch(profileUrl(), { profile: { insuranceBasis: "18" } });
+    assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.osiguranje_osnov, "18");
+    assert.equal(tnp.poslovna_sposobnost, "pod privremenim starateljstvom");
+    assert.equal(tnp.obrazovanje, "Srednja stručna sprema (SSS)");
+    // Isti broj dosijea ne mogu imati dva korisnika
+    const other = await createPatient({ name: "Ana", lastName: "Anić" });
+    const dup = await as(social).patch(`/api/social/profile/${other._id}`, { profile: { dossierNumber: "sr-2026/087" } });
+    assert.equal(dup.status, 409);
+    assert.match(dup.body.message, /već ima Petar Petrović/);
+    // Srodnik sa dva broja telefona: oba idu u dokumente i u kontakt osobu
+    await as(social).patch(profileUrl(), { profile: { contacts: [{ name: "Marko Petrović", relation: "sin", phone: "064 2", phone2: "011 333", emergency: true }] } });
+    const two = (await as(social).get(`/api/social/merge-data/${patient._id}`)).body;
+    assert.equal(two.lists.kontakti[0].kontakt_telefon, "064 2, 011 333");
+    assert.equal(two.fields.hitni_kontakt, "Marko Petrović, sin, 064 2, 011 333");
+    assert.equal((await Patient.findById(patient._id).lean())!.contactPerson, "Marko Petrović, sin, 064 2, 011 333");
     // Korisnik u dogovoru sa srodnikom: podnosilac je korisnik, srodnik je obveznik ugovora
     await as(social).patch(profileUrl(), { profile: { applicant: { kind: "self_relative", name: "Marko Petrović", relation: "sin" } } });
     const agreed = (await as(social).get(`/api/social/merge-data/${patient._id}`)).body;

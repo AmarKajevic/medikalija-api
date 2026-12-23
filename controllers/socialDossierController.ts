@@ -198,6 +198,7 @@ const PROFILE_FIELDS: Record<string, Parser> = {
         name: str(c.name, 120),
         relation: str(c.relation, 60),
         phone: str(c.phone, 60),
+        phone2: str(c.phone2, 60),
         email: str(c.email, 120),
         address: str(c.address, 200),
         emergency: c.emergency === true,
@@ -230,7 +231,7 @@ function parsePatientPatch(body: Record<string, unknown>) {
   return patch;
 }
 
-const contactSummary = (c: { name: string; relation?: string; phone?: string }) => [c.name, c.relation, c.phone].filter(Boolean).join(", ");
+const contactSummary = (c: { name: string; relation?: string; phone?: string; phone2?: string }) => [c.name, c.relation, c.phone, c.phone2].filter(Boolean).join(", ");
 
 /**
  * Primenjuje izmene osnovnih podataka i profila. JMBG dopunjuje datum rođenja i pol kad nisu uneti,
@@ -247,6 +248,15 @@ async function applyChanges(req: Request, patient: InstanceType<typeof Patient>,
     throw httpError(409, "Podatke je u međuvremenu promenio neko drugi. Osvežite stranicu i ponovite izmenu.");
   }
 
+  // Broj dosijea je jedinstven (brz upis u listi korisnika lako pogodi tuđi broj)
+  if (typeof profilePatch.dossierNumber === "string" && profilePatch.dossierNumber) {
+    const escaped = profilePatch.dossierNumber.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const taken = await SocialProfile.findOne({ patient: { $ne: patient._id }, dossierNumber: { $regex: `^${escaped}$`, $options: "i" } })
+      .populate<{ patient: { name: string; lastName: string } | null }>("patient", "name lastName")
+      .lean();
+    if (taken) throw httpError(409, `Broj dosijea ${profilePatch.dossierNumber} već ima ${taken.patient ? `${taken.patient.name} ${taken.patient.lastName}` : "drugi korisnik"}.`);
+  }
+
   // JMBG → datum rođenja i pol (ako nisu uneti), i provera da se slažu
   const jmbg = typeof profilePatch.jmbg === "string" ? profilePatch.jmbg : existing?.jmbg ?? "";
   const info = jmbg ? jmbgInfo(jmbg) : null;
@@ -261,7 +271,7 @@ async function applyChanges(req: Request, patient: InstanceType<typeof Patient>,
   if (birth && birth > (normalizeStoredDay(patient.admissionDate) ?? new Date())) throw httpError(400, "Datum rođenja je posle datuma prijema.");
 
   if (Array.isArray(profilePatch.contacts)) {
-    const contacts = profilePatch.contacts as Array<{ name: string; relation: string; phone: string; emergency: boolean }>;
+    const contacts = profilePatch.contacts as Array<{ name: string; relation: string; phone: string; phone2: string; emergency: boolean }>;
     const main = contacts.find((c) => c.emergency) ?? contacts[0];
     patientPatch.contactPerson = main ? contactSummary(main) : "";
   }
