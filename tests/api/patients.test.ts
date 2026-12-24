@@ -6,6 +6,7 @@ import Patient from "../../models/Patient.js";
 import Specification from "../../models/Specification.js";
 import Diagnosis from "../../models/Diagnosis.js";
 import { authHeader, createPatient, createUser, DAY_MS, must, useTestDatabase, type UserDoc } from "../helpers/setup.js";
+import { addDays, today } from "../../utils/dateUtils.js";
 
 useTestDatabase();
 
@@ -150,6 +151,37 @@ describe("PATCH /api/patient/:id/readmit (ponovni prijem)", () => {
     const out = await createPatient({ admissionDate: utc("2025-06-01"), dischargeDate: utc("2025-08-31") });
     const res = await request(app).patch(`/api/patient/${out._id}/readmit`).set(authHeader(social)).send({ admissionDate: "2026-06-01" });
     assert.equal(res.status, 200, res.body.message);
+  });
+
+  test("reaktivacija bez datuma: prošao otpust → ponovni prijem od danas", async () => {
+    const out = await createPatient({ admissionDate: utc("2025-06-01"), dischargeDate: utc("2025-08-31") });
+    const res = await request(app).patch(`/api/patient/${out._id}/readmit`).set(authHeader(admin)).send({});
+    assert.equal(res.status, 200, res.body.message);
+    const p = must(await Patient.findById(out._id));
+    assert.equal(p.dischargeDate, null);
+    assert.equal(p.admissionDate.toISOString().slice(0, 10), today().toISOString().slice(0, 10));
+    assert.equal(p.previousStays.length, 1);
+  });
+
+  test("reaktivacija bez datuma: otpust još nije nastupio → otpust se poništava, skraćen period se vraća", async () => {
+    const SocialProfile = (await import("../../models/SocialProfile.js")).default;
+    const start = addDays(today(), -10);
+    const out = await createPatient({ admissionDate: start, dischargeDate: addDays(today(), 3) });
+    await Specification.create({ patientId: out._id, startDate: start, endDate: addDays(today(), 3) });
+    await SocialProfile.create({ patient: out._id, dischargeReason: 8, dischargeOther: "selidba", contractNumber: "12/2026" });
+
+    const res = await request(app).patch(`/api/patient/${out._id}/readmit`).set(authHeader(admin)).send({});
+    assert.equal(res.status, 200, res.body.message);
+    const p = must(await Patient.findById(out._id));
+    assert.equal(p.dischargeDate, null);
+    assert.equal(p.admissionDate.toISOString().slice(0, 10), start.toISOString().slice(0, 10), "boravak teče dalje");
+    assert.equal(p.previousStays.length, 0);
+    const spec = must(await Specification.findOne({ patientId: out._id }));
+    assert.equal(spec.endDate.toISOString().slice(0, 10), addDays(start, 29).toISOString().slice(0, 10));
+    const profile = must(await SocialProfile.findOne({ patient: out._id }));
+    assert.equal(profile.dischargeReason, 0);
+    assert.equal(profile.dischargeOther, "");
+    assert.equal(profile.contractNumber, "12/2026", "ugovor ostaje");
   });
 
   test("korisnik na smeštaju, datum pre otpusta i sestra → odbijeno", async () => {

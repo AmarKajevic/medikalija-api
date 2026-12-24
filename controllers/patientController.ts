@@ -1,6 +1,6 @@
 import Patient from "../models/Patient.js"
 import Specification from "../models/Specification.js";
-import { normalizeStoredDay, parseCalendarDay, sameDayQuery } from "../utils/dateUtils.js";
+import { addDays, normalizeStoredDay, parseCalendarDay, sameDayQuery, SPEC_PERIOD_DAYS, today } from "../utils/dateUtils.js";
 import type { Request, Response } from "express";
 import { errorMessage, statusOf } from "../utils/errors.js";
 import NurseEntry from "../models/NurseEntry.js";
@@ -346,16 +346,45 @@ const dischargePatient = async (req: Request, res: Response) => {
 
 
 
-// Ponovni prijem otpuštenog korisnika (npr. dolazi svako leto): podaci iz kartona ostaju, raniji
-// boravak se čuva u istoriji, a dokumentacija i periodi specifikacija kreću od novog prijema.
+// Reaktivacija otpuštenog korisnika (jednim klikom, bez datuma):
+// - otpust još nije nastupio (danas ili kasnije) → otpust se poništava, boravak teče dalje;
+// - otpust je prošao → ponovni prijem od danas (ili od poslatog admissionDate): raniji boravak
+//   se čuva u istoriji, a dokumentacija i periodi specifikacija kreću od novog prijema.
 const readmitPatient = async (req: Request, res: Response) => {
   try {
-    const admissionDay = parseCalendarDay(req.body?.admissionDate);
-    if (!admissionDay) return res.status(400).json({ success: false, message: "Unesite datum ponovnog prijema." });
+    const sent = req.body?.admissionDate;
+    const admissionDay = sent ? parseCalendarDay(sent) : today();
+    if (!admissionDay) return res.status(400).json({ success: false, message: "Neispravan datum ponovnog prijema." });
     const patient = await Patient.findById(param(req, "id"));
     if (!patient) return res.status(404).json({ success: false, message: "Pacijent nije pronađen." });
     const discharged = normalizeStoredDay(patient.dischargeDate);
     if (!discharged) return res.status(409).json({ success: false, message: "Korisnik je već na smeštaju." });
+
+    if (!sent && admissionDay <= discharged) {
+      // Otpust još nije nastupio: samo se poništava
+      patient.set("dischargeDate", null);
+      await patient.save();
+      await SocialProfile.updateOne({ patient: patient._id }, { $set: { dischargeReason: 0, dischargeOther: "" } });
+      // Period koji je otpust skratio vraća se na punih 30 dana (ako posle njega nema drugog)
+      const { $gte: dayFrom, $lt: dayTo } = sameDayQuery(discharged);
+      const cut = await Specification.findOne({ patientId: patient._id, nonStandard: { $ne: true }, endDate: { $gte: dayFrom, $lt: dayTo } }).sort({ startDate: -1 });
+      const start = normalizeStoredDay(cut?.startDate);
+      if (cut && start) {
+        const fullEnd = addDays(start, SPEC_PERIOD_DAYS - 1);
+        const later = await Specification.exists({ patientId: patient._id, nonStandard: { $ne: true }, startDate: { $gt: cut.startDate } });
+        if (!later && fullEnd > discharged) {
+          cut.endDate = fullEnd;
+          await cut.save();
+        }
+      }
+      await AuditLog.create({
+        action: "patient.readmit",
+        user: req.user._id,
+        summary: `Reaktivacija ${patient.name} ${patient.lastName}: poništen otpust zakazan za ${discharged.toISOString().slice(0, 10)}`,
+      });
+      return res.json({ success: true, message: "Otpust je poništen — korisnik je ponovo na smeštaju.", patient });
+    }
+
     if (admissionDay <= discharged) {
       return res.status(400).json({ success: false, message: "Datum ponovnog prijema mora biti posle datuma otpusta." });
     }
@@ -374,9 +403,9 @@ const readmitPatient = async (req: Request, res: Response) => {
     await AuditLog.create({
       action: "patient.readmit",
       user: req.user._id,
-      summary: `Ponovni prijem ${patient.name} ${patient.lastName} (prethodni boravak do ${discharged.toISOString().slice(0, 10)})`,
+      summary: `Reaktivacija ${patient.name} ${patient.lastName} (prethodni boravak do ${discharged.toISOString().slice(0, 10)})`,
     });
-    return res.json({ success: true, message: "Korisnik je ponovo primljen.", patient });
+    return res.json({ success: true, message: "Korisnik je reaktiviran.", patient });
   } catch (err) {
     return res.status(statusOf(err)).json({ success: false, message: errorMessage(err) });
   }
