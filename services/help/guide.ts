@@ -99,7 +99,7 @@ Lista ("Korisnici" u meniju):
 Profil korisnika:
 - Gore je zaglavlje: ime, "Prijem", "Adresa", "Kontakt". Ispod je traka "Dodaj za korisnika": dugmad za sve što se upisuje tom korisniku (koja dugmad vidite zavisi od uloge — npr. usluge perionice, higijenski paket, fizikalna terapija, lekarski izveštaj, socijalna beleška, termin). Svako dugme otvara unos baš za tog korisnika (ne bira se iz liste); otpuštenom korisniku traka se ne prikazuje. Ispod trake je "Osnovno o korisniku" (pokretljivost, cena smeštaja iz ugovora, usluge perionice, higijenski paket, dodatne fizikalne terapije).
 - Dugme "Više" u zaglavlju otvara meni (šta vidite zavisi od uloge): "Izmeni podatke", "Raspored perioda (20 godina)" i "Otpusti pacijenta" (uprava i socijalni radnik), "Istorija specifikacija" (uprava).
-- Otpušten korisnik: zaglavlje je sivo, sa oznakom "Otpušten" i datumom. Novi unosi za otpuštenog nisu mogući.`,
+- Otpušten korisnik: zaglavlje je sivo, sa oznakom "Otpušten" i datumom; umesto otpusta stoji dugme "Reaktivacija" (uprava i socijalni radnik) — ponovni prijem istog korisnika. Novi unosi za otpuštenog nisu mogući.`,
   },
   {
     title: "Profil korisnika — šta vi vidite",
@@ -254,7 +254,7 @@ Profil korisnika → "Socijalno" ima tri dela: "Karton", "Dosije", "Beleške":
 - "Beleške": "Nova beleška" — "Datum", "Vrsta", "Naslov", "Beleška", "Kontakt" i "Podsetnik" (do kada nešto treba uraditi; pojavljuje se na početnoj). Beleška se menja ili briše na tri tačke pored nje.
 Meni "Socijalni karton": sve beleške (filter "Pacijent", "Vrsta"), "Obrasci doma" (prazni obrasci) i "Sopstveni šabloni" (Word šabloni doma: "Novi šablon" — "Iz popunjenog dokumenta" ili "Šablon sa poljima").
 - Doktor socijalni karton samo čita.
-- Otpust: profil → "Više" → "Otpusti pacijenta" → "Datum otpusta" → "Potvrdi otpust" (ili tri tačke u listi korisnika, ili "Datum prestanka smeštaja" u kartonu). Dokument o prestanku je odmah dostupan, bez osvežavanja. Aktivna specifikacija se zatvara na dan otpusta.`,
+- Otpust: profil → "Više" → "Otpusti pacijenta" → "Datum otpusta" → "Potvrdi otpust" (ili tri tačke u listi korisnika, ili "Datum prestanka smeštaja" u kartonu). Dokument o prestanku je odmah dostupan, bez osvežavanja. Povratak: "Reaktivacija" (profil ili tri tačke u listi korisnika, kartica "Otpušteni") — jedan klik, bez prozora. Ako otpust još nije nastupio (datum je danas ili kasnije), otpust se samo poništava i sve ostaje kao pre. Ako je otpust prošao, korisnik je ponovo primljen od danas: karton ostaje, dokumentacija za novi boravak se pravi ponovo, a periodi kreću od danas. Aktivna specifikacija se zatvara na dan otpusta.`,
   },
   {
     title: "Lekarski izveštaji",

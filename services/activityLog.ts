@@ -125,7 +125,7 @@ const RULES: Rule[] = [
   r("POST", "/social/residents", "Novi korisnik", "patients"),
   r("PUT", "/patient/:id", "Izmenjeni podaci korisnika", "patients", "patient"),
   r("PATCH", "/patient/:id/discharge", "Otpust korisnika", "patients", "patient"),
-  r("PATCH", "/patient/:id/readmit", "Ponovni prijem korisnika", "patients", "patient"),
+  r("PATCH", "/patient/:id/readmit", "Reaktivacija korisnika", "patients", "patient"),
   r("DELETE", "/patient/:id", "Obrisan korisnik", "patients"),
   r("POST", "/patient/duplicates/remove", "Obrisani duplikati korisnika", "patients"),
 
