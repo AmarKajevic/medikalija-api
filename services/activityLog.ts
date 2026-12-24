@@ -20,6 +20,7 @@ import SocialNote from "../models/SocialNote.js";
 import MedicalReport from "../models/MedicalReport.js";
 import NurseEntry from "../models/NurseEntry.js";
 import CalendarEvent from "../models/CalendarEvent.js";
+import StockIssue from "../models/StockIssue.js";
 import SupplyEntry from "../models/SupplyEntry.js";
 import SupplyOption from "../models/SupplyOption.js";
 import Analysis from "../models/Analysis.js";
@@ -234,6 +235,8 @@ const RULES: Rule[] = [
   r("POST", "/medicine-reserve/move", "Lek premešten u rezervu", "inventory"),
   r("POST", "/medicine-reserve/return", "Lek vraćen iz rezerve", "inventory"),
   r("DELETE", "/medicine-reserve/:id", "Obrisan lek iz rezerve", "inventory"),
+  r("POST", "/stock-issues", "Izdato kuhinji sa stanja", "inventory", undefined, { more: (c) => ({ detail: `${String(sub(c.payload?.issue)?.name ?? "")} × ${String(sub(c.payload?.issue)?.amount ?? "")}` }) }),
+  r("DELETE", "/stock-issues/:id", "Poništeno izdavanje kuhinji (vraćeno na stanje)", "inventory", undefined, { lookup: (m) => lean(StockIssue.findById(m[1], { name: 1 })) }),
 
   // ---------- kalendar ----------
   r("POST", "/calendar", "Zakazan događaj", "calendar"),
