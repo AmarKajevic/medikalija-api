@@ -369,7 +369,7 @@ const readmitPatient = async (req: Request, res: Response) => {
     // se brišu; lični podaci, porodica i kontakti ostaju.
     await SocialProfile.updateOne(
       { patient: patient._id },
-      { $set: { requestDate: null, contractDate: null, contractNumber: "", dischargeReason: 0, "socialHealth.date": null } }
+      { $set: { requestDate: null, contractDate: null, contractNumber: "", dischargeReason: 0, dischargeOther: "", "socialHealth.date": null } }
     );
     await AuditLog.create({
       action: "patient.readmit",

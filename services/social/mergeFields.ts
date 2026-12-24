@@ -75,6 +75,7 @@ export const MERGE_FIELDS: MergeFieldDef[] = [
   F("Prijem", "placa_smestaj_tekst", "Ko snosi troškove smeštaja (iz „Ko plaća smeštaj”)"),
   F("Prijem", "cena_eur", "Cena smeštaja (EUR)"),
   F("Prijem", "datum_otpusta", "Datum prestanka smeštaja"),
+  F("Prijem", "prestanak_ostalo", "Osnov prestanka — ostalo (opis)"),
   F("Korisnik", "lbo", "LBO / broj zdravstvene kartice"),
   F("Korisnik", "izabrani_lekar", "Izabrani lekar"),
   F("Smeštaj", "broj_dosijea", "Broj dosijea"),
@@ -153,7 +154,7 @@ export const MERGE_LISTS: MergeListDef[] = [
 const LABELS: Record<string, Record<string, string>> = {
   sex: { M: "muški", Ž: "ženski" },
   marital: { single: "neoženjen / neudata", married: "u braku", partnership: "vanbračna zajednica", divorced: "razveden / razvedena", widowed: "udovac / udovica" },
-  legal: { full: "poslovno sposoban", partial: "delimično lišen poslovne sposobnosti", none: "potpuno lišen poslovne sposobnosti", temporary: "pod privremenim starateljstvom" },
+  legal: { full: "poslovno sposoban (orijentisan)", conscious: "svestan (orijentisan)", partial: "delimično lišen poslovne sposobnosti", none: "potpuno lišen poslovne sposobnosti", temporary: "pod privremenim starateljstvom" },
   placement: { contract: "ugovor", csr: "rešenje centra za socijalni rad" },
   payer: { resident: "svojom penzijom", family: "porodica", csr: "CSR / opština", mixed: "više platilaca", other: "drugo" },
   pension: { old_age: "starosna", family: "porodična", disability: "invalidska", foreign: "inostrana", none: "bez penzije", tnp: "tuđa nega i pomoć (TNP)", other: "drugo" },
@@ -168,7 +169,7 @@ const LABELS: Record<string, Record<string, string>> = {
     unemployed: "nezaposleno lice",
     tnp: "korisnik tuđe nege i pomoći (TNP)",
   },
-  level: { "1": "I stepen", "2": "II stepen", "3": "III stepen", "4": "IV stepen" },
+  level: { "1": "1. stepen", "2": "2. stepen", "3": "3. stepen", "4": "4. stepen" },
 };
 
 /** Bračni status u obliku za pol korisnika ("udovica" umesto "udovac / udovica") */
@@ -253,7 +254,8 @@ function placementText(p: { placementBasis?: string; contractNumber?: string; co
 }
 
 /** Svi podaci korisnika za šablone: polja (tekst) i tabele (nizovi redova). Prazno polje je "". */
-export async function buildMergeData(patientId: string, author?: { name: string; lastName: string } | null) {
+/** Podaci iz baze za obrasce jednog korisnika (dokumenti i beleške tekućeg boravka) */
+async function loadMergeSource(patientId: string) {
   // Posle ponovnog prijema važe samo dokumenti i beleške tekućeg boravka
   const stayPatient = await Patient.findById(patientId).select("admissionDate previousStays").lean();
   const stayFrom = currentStayFrom(stayPatient);
@@ -273,6 +275,22 @@ export async function buildMergeData(patientId: string, author?: { name: string;
     GlobalSetting.findOne().lean(),
   ]);
   if (!patient) return null;
+  return { patient, profile, plan, assessment, notes, settings, intakeDoc, anamnesisDoc, assessmentDoc, scaleDoc, planDoc, reviewDoc };
+}
+
+export type MergeSource = NonNullable<Awaited<ReturnType<typeof loadMergeSource>>>;
+
+export async function buildMergeData(patientId: string, author?: { name: string; lastName: string } | null) {
+  const src = await loadMergeSource(patientId);
+  return src ? composeMergeData(src, author) : null;
+}
+
+/**
+ * Sastavlja polja, liste i oznake za obrasce iz već učitanih podataka. Isto se koristi i za pregled
+ * obrasca novog korisnika pre čuvanja (podaci iz unosa, bez dokumenata i beleški).
+ */
+export function composeMergeData(src: MergeSource, author?: { name: string; lastName: string } | null) {
+  const { patient, profile, plan, assessment, notes, settings, intakeDoc, anamnesisDoc, assessmentDoc, scaleDoc, planDoc, reviewDoc } = src;
   const p = profile ?? ({} as Partial<NonNullable<typeof profile>>);
   const birth = normalizeStoredDay(patient.dateOfBirth ?? null);
   const contacts = p.contacts ?? [];
@@ -362,7 +380,8 @@ export async function buildMergeData(patientId: string, author?: { name: string;
   const sectionFields = (prefix: string, doc: { sections?: unknown } | null | undefined) =>
     Object.fromEntries(Object.entries(docSections(doc)).map(([k, v]) => [`${prefix}_${k}`, v ?? ""]));
   const scaleScores = currentScale(scaleDoc?.scale as unknown as ScaleScores, scaleDoc?.scaleVersion);
-  const roman = (n: number) => ["", "I", "II", "III", "IV"][n] ?? "";
+  // Stepen podrške običnim brojem, kao i ostali brojevi u procenama (ne rimskim)
+  const level = (n: number) => (n >= 1 && n <= 4 ? String(n) : "");
   const spouse = p.spouse;
   const trustee = p.trustee;
   // Obveznik ugovora: isti kao podnosilac (srodnik/staratelj/drugo lice), drugo lice ili nema ga
@@ -411,6 +430,7 @@ export async function buildMergeData(patientId: string, author?: { name: string;
     adresa_lok: patient.address ? addressLocative(patient.address) : "",
     datum_zahteva: fmtDay(p.requestDate),
     datum_otpusta: fmtDay(patient.dischargeDate),
+    prestanak_ostalo: p.dischargeReason === 8 ? (p.dischargeOther ?? "") : "",
     podnosilac: signerName,
     // Ugovor ima posebno ime i prezime obveznika: prva reč je ime, ostalo prezime
     podnosilac_ime: signerName.trim().split(/\s+/)[0] ?? "",
@@ -446,7 +466,7 @@ export async function buildMergeData(patientId: string, author?: { name: string;
     poverenik_telefon: trustee?.phone ?? "",
     cena_eur: contract?.priceEUR != null ? String(contract.priceEUR).replace(".", ",") : "",
     racun_korisnika: contract?.bankAccount ?? "",
-    stepen: roman(p.supportLevel ?? 0),
+    stepen: level(p.supportLevel ?? 0),
     // Stručni dokumenti (obrasci 2, 4, 10–13): datumi i delovi teksta poslednjeg dokumenta
     pp_datum: fmtDay(intakeDoc?.date),
     // Obrazac 4: datum lista iz kartona, inače raniji dokument, inače datum prijema
@@ -469,7 +489,7 @@ export async function buildMergeData(patientId: string, author?: { name: string;
     ...sectionFields("sk", scaleDoc),
     ...sectionFields("ip", planDoc),
     ...sectionFields("pg", reviewDoc),
-    ...scaleFields(scaleScores, roman),
+    ...scaleFields(scaleScores, level),
     ...genderWords("k", p.sex),
     ...genderWords("p", self ? p.sex : a.sex),
   });
@@ -483,11 +503,11 @@ export async function buildMergeData(patientId: string, author?: { name: string;
   };
   for (const [i, room] of ["single", "double", "any"].entries()) flags[`soba_${i + 1}`] = contract?.roomType === room;
   for (let i = 1; i <= 10; i++) flags[`kat_${i}`] = (contract?.categories ?? []).includes(i);
-  for (let i = 1; i <= 7; i++) flags[`prestanak_${i}`] = p.dischargeReason === i;
+  for (let i = 1; i <= 8; i++) flags[`prestanak_${i}`] = p.dischargeReason === i;
 
   const lists = {
     kontakti: contacts.map((c) => ({
-      kontakt_red: join(c.name, c.relation, c.address, phones(c)),
+      kontakt_red: join(c.name, c.relation, c.address, phones(c), c.email),
       kontakt_ime: c.name,
       kontakt_srodstvo: c.relation ?? "",
       kontakt_telefon: phones(c),

@@ -6,7 +6,8 @@ import mongoose, { type InferSchemaType } from "mongoose";
 
 export const SEX = ["", "M", "Ž"] as const;
 export const MARITAL_STATUS = ["", "single", "married", "partnership", "divorced", "widowed"] as const;
-export const LEGAL_CAPACITY = ["", "full", "partial", "none", "temporary"] as const;
+/** conscious = svestan i orijentisan (bez odluke o poslovnoj sposobnosti) */
+export const LEGAL_CAPACITY = ["", "full", "conscious", "partial", "none", "temporary"] as const;
 export const PLACEMENT_BASIS = ["", "contract", "csr"] as const;
 /** Stari izbori (ključevi); novi zapisi čuvaju sam tekst izbora, npr. "svojom penzijom + porodica" */
 export const PAYERS = ["", "resident", "family", "csr", "mixed", "other"] as const;
@@ -40,7 +41,8 @@ export const ROOM_TYPES = ["", "single", "double", "any"] as const;
 /** Ugovor čl. 3: kategorije korisnika (1–10) */
 export const USER_CATEGORIES = 10;
 /** Odluka o prestanku smeštaja: osnov 1–7 (redom kao u obrascu) */
-export const DISCHARGE_REASONS = 7;
+/** Osnovi prestanka smeštaja u obrascu 14: 1–7 kao u odluci doma, 8 = ostalo (uz opis) */
+export const DISCHARGE_REASONS = 8;
 
 const str = (max = 200) => ({ type: String, trim: true, default: "", maxlength: max });
 
@@ -171,8 +173,10 @@ const socialProfileSchema = new mongoose.Schema(
       /** Tekući račun korisnika (ovlašćenje uz ugovor) */
       bankAccount: str(60),
     },
-    /** Odluka o prestanku smeštaja: izabrani osnov 1–7; 0 = nije izabran */
+    /** Odluka o prestanku smeštaja: izabrani osnov 1–8; 0 = nije izabran */
     dischargeReason: { type: Number, min: 0, max: DISCHARGE_REASONS, default: 0 },
+    /** Opis kad je osnov 8 ("ostalo") */
+    dischargeOther: str(300),
 
     // Pravni status
     legalCapacity: { type: String, enum: LEGAL_CAPACITY, default: "" },
