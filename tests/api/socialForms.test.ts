@@ -158,13 +158,13 @@ describe("karton: podaci iz obrazaca", () => {
     assert.equal(f.podnosilac_lk, "012345678");
     assert.equal(f.k_rodjen, "rođena");
     assert.equal(f.p_saglasan, "saglasan", "potpisnik je sin");
-    assert.equal(f.stepen, "III");
+    assert.equal(f.stepen, "3");
     assert.equal(f.sk_toilet_ts, "3");
     assert.equal(f.sk_work_oi, "4");
     assert.equal(f.sk_ukupno_ts, "78");
-    assert.equal(f.sk_stepen_daily_ts, "III");
+    assert.equal(f.sk_stepen_daily_ts, "3");
     assert.equal(f.sk_rplus, "26");
-    assert.equal(f.sk_stepen, "III");
+    assert.equal(f.sk_stepen, "3");
     assert.equal(f.sk_observations, "Saradljiva.");
     assert.equal(f.pp_attitude, "Saglasna.");
     assert.equal(f.pp_request, "stari deo", "raniji deo se ne gubi");

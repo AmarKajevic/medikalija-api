@@ -9,6 +9,7 @@ import {
   reopenDocument,
   getHistory,
   getMergeData,
+  previewMergeData,
   getMergeFields,
   getProfile,
   listDeadlines,
@@ -51,6 +52,7 @@ router.post("/payer-options", writers, addPayerOption);
 
 router.get("/merge-fields", getMergeFields);
 router.get("/merge-data/:patientId", getMergeData);
+router.post("/merge-preview", writers, previewMergeData);
 
 router.get("/templates", listTemplates);
 router.post("/templates", writers, createTemplate);

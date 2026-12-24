@@ -15,7 +15,7 @@ import { addDays, calendarDayInZone, normalizeStoredDay, parseCalendarDay } from
 import { errorMessage, httpError, statusOf } from "../utils/errors.js";
 import { param } from "../utils/http.js";
 import { isValidJmbg, jmbgInfo } from "../services/social/jmbg.js";
-import { buildMergeData, MERGE_FIELDS, MERGE_LISTS } from "../services/social/mergeFields.js";
+import { buildMergeData, composeMergeData, MERGE_FIELDS, MERGE_LISTS, type MergeSource } from "../services/social/mergeFields.js";
 
 export { isValidJmbg };
 
@@ -142,6 +142,7 @@ const PROFILE_FIELDS: Record<string, Parser> = {
     if (!Number.isInteger(n) || n < 0 || n > DISCHARGE_REASONS) throw httpError(400, "Osnov prestanka smeštaja: nepoznata vrednost.");
     return n;
   },
+  dischargeOther: text(300),
   birthPlace: text(120),
   sex: (v) => oneOf(v ?? "", SEX, "Pol"),
   citizenship: text(60),
@@ -394,6 +395,28 @@ export const getMergeData = async (req: Request, res: Response) => {
     // U zapisnik ide samo stvarna popuna dokumenta (sa nazivom), ne i provera statusa obrazaca
     if (typeof req.query.template === "string" && req.query.template) await audit(req, "template.fill", patient._id, [], str(req.query.template, 120));
     res.json({ success: true, ...data });
+  } catch (err) {
+    fail(res, err);
+  }
+};
+
+// POST /api/social/merge-preview — podaci za obrazac iz unosa koji još nije sačuvan (novi korisnik):
+// iste provere i ista pravila kao pri čuvanju, ali se ništa ne upisuje u bazu niti u zapisnik.
+export const previewMergeData = async (req: Request, res: Response) => {
+  try {
+    const b = obj(req.body);
+    const input = obj(b.patient);
+    const basics = parsePatientPatch({ ...input, name: str(input.name, 100) || "—", lastName: str(input.lastName, 100) || "—" });
+    const name = str(input.name, 100);
+    const lastName = str(input.lastName, 100);
+    const patient = new Patient({ ...basics, name, lastName, admissionDate: day(input.admissionDate, "Datum prijema") ?? undefined }).toObject();
+    const patch = parseProfilePatch(obj(b.profile));
+    const staffId = patch.assignedStaff;
+    const profile = new SocialProfile({ ...patch, assignedStaff: undefined }).toObject() as Record<string, unknown>;
+    profile.assignedStaff = staffId ? await User.findById(staffId).select("name lastName").lean() : null;
+    const settings = await GlobalSetting.findOne().lean();
+    const src = { patient, profile, plan: null, assessment: null, notes: [], settings, intakeDoc: null, anamnesisDoc: null, assessmentDoc: null, scaleDoc: null, planDoc: null, reviewDoc: null } as unknown as MergeSource;
+    res.json({ success: true, ...composeMergeData(src, req.user) });
   } catch (err) {
     fail(res, err);
   }

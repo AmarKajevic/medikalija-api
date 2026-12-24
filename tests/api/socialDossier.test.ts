@@ -185,6 +185,28 @@ describe("novi korisnik (socijalni radnik)", () => {
   });
 });
 
+describe("pregled obrasca pre čuvanja (novi korisnik)", () => {
+  test("podaci za obrazac iz unosa, po istim pravilima; ništa se ne upisuje", async () => {
+    const before = { patients: await Patient.countDocuments(), profiles: await SocialProfile.countDocuments() };
+    const res = await as(social).post("/api/social/merge-preview", {
+      patient: { name: "Mira", lastName: "Ilić", admissionDate: "2026-12-01", address: "Beograd" },
+      profile: { jmbg: PETAR_JMBG, maritalStatus: "widowed", legalCapacity: "conscious", assignedStaff: String(social._id), contacts: [{ name: "Jovana Ilić", relation: "ćerka", email: "j@primer.rs" }] },
+    });
+    assert.equal(res.status, 200, res.body.message);
+    assert.equal(res.body.fields.ime_prezime, "Mira Ilić");
+    assert.equal(res.body.fields.datum_prijema, "01.12.2026.");
+    assert.equal(res.body.fields.jmbg, PETAR_JMBG);
+    assert.equal(res.body.fields.poslovna_sposobnost, "svestan (orijentisan)");
+    assert.match(res.body.fields.bracni_status, /udov/);
+    assert.equal(res.body.fields.zaduzeni_zaposleni, `${social.name} ${social.lastName}`);
+    assert.equal(res.body.lists.kontakti[0].kontakt_email, "j@primer.rs");
+    assert.deepEqual({ patients: await Patient.countDocuments(), profiles: await SocialProfile.countDocuments() }, before, "pregled ne čuva ništa");
+    // Iste provere kao pri čuvanju; sestra nema pristup
+    assert.equal((await as(social).post("/api/social/merge-preview", { patient: { name: "A" }, profile: { jmbg: "123" } })).status, 400);
+    assert.equal((await as(nurse).post("/api/social/merge-preview", { patient: { name: "A" } })).status, 403);
+  });
+});
+
 describe("procene i individualni plan", () => {
   test("nacrt se menja, zaključen ne; procena prenosi stepen podrške u profil", async () => {
     const created = await as(social).post("/api/social/documents", {
@@ -339,6 +361,25 @@ describe("Word šabloni", () => {
     assert.equal(two.lists.kontakti[0].kontakt_telefon, "064 2, 011 333");
     assert.equal(two.fields.hitni_kontakt, "Marko Petrović, sin, 064 2, 011 333");
     assert.equal((await Patient.findById(patient._id).lean())!.contactPerson, "Marko Petrović, sin, 064 2, 011 333");
+    // E-pošta srodnika ide u red tabele posetilaca
+    await as(social).patch(profileUrl(), { profile: { contacts: [{ name: "Marko Petrović", relation: "sin", phone: "064 2", email: "marko@primer.rs", emergency: true }] } });
+    const mail = (await as(social).get(`/api/social/merge-data/${patient._id}`)).body;
+    assert.equal(mail.lists.kontakti[0].kontakt_email, "marko@primer.rs");
+    assert.equal(mail.lists.kontakti[0].kontakt_red, "Marko Petrović, sin, 064 2, marko@primer.rs");
+    // Poslovna sposobnost: orijentisan, i nova opcija "svestan (orijentisan)"
+    await as(social).patch(profileUrl(), { profile: { legalCapacity: "full" } });
+    assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.poslovna_sposobnost, "poslovno sposoban (orijentisan)");
+    await as(social).patch(profileUrl(), { profile: { legalCapacity: "conscious" } });
+    assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.poslovna_sposobnost, "svestan (orijentisan)");
+    // Osnov prestanka 8 "ostalo": oznaka i opis za odluku; opis se ne prikazuje uz druge osnove
+    await as(social).patch(profileUrl(), { profile: { dischargeReason: 8, dischargeOther: "premeštaj u bolnicu" } });
+    const other8 = (await as(social).get(`/api/social/merge-data/${patient._id}`)).body;
+    assert.equal(other8.flags.prestanak_8, true);
+    assert.equal(other8.flags.prestanak_7, false);
+    assert.equal(other8.fields.prestanak_ostalo, "premeštaj u bolnicu");
+    assert.equal((await as(social).patch(profileUrl(), { profile: { dischargeReason: 9 } })).status, 400);
+    await as(social).patch(profileUrl(), { profile: { dischargeReason: 6 } });
+    assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.prestanak_ostalo, "");
     // Korisnik u dogovoru sa srodnikom: podnosilac je korisnik, srodnik je obveznik ugovora
     await as(social).patch(profileUrl(), { profile: { applicant: { kind: "self_relative", name: "Marko Petrović", relation: "sin" } } });
     const agreed = (await as(social).get(`/api/social/merge-data/${patient._id}`)).body;
