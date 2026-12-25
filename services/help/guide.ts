@@ -97,7 +97,7 @@ Lista ("Korisnici" u meniju):
 - Uprava i socijalni radnik imaju gore dugme "Novi korisnik" i "Obriši duplikate" (briše dvaput unete korisnike bez ikakvih podataka; ostaje onaj sa dokumentacijom).
 - Socijalni radnik i uprava vide i kolonu "Broj dosijea" i mogu da traže po broju dosijea.
 Profil korisnika:
-- Gore je zaglavlje: ime, "Prijem", "Adresa", "Kontakt". Ispod je traka "Dodaj za korisnika": dugmad za sve što se upisuje tom korisniku (koja dugmad vidite zavisi od uloge — npr. usluge perionice, higijenski paket, fizikalna terapija, lekarski izveštaj, socijalna beleška, termin). Svako dugme otvara unos baš za tog korisnika (ne bira se iz liste); otpuštenom korisniku traka se ne prikazuje. Ispod trake je "Osnovno o korisniku" (pokretljivost, cena smeštaja iz ugovora, usluge perionice, higijenski paket, dodatne fizikalne terapije).
+- Gore je zaglavlje: ime, "Prijem", "Adresa", "Kontakt". Ispod je traka "Dodaj za korisnika": dugmad za sve što se upisuje tom korisniku (koja dugmad vidite zavisi od uloge — npr. usluge perionice, higijenski paket, fizikalna terapija, lekarski izveštaj, termin). Svako dugme otvara unos baš za tog korisnika (ne bira se iz liste); otpuštenom korisniku traka se ne prikazuje. Ispod trake je "Osnovno o korisniku" (pokretljivost, cena smeštaja iz ugovora, usluge perionice, higijenski paket, dodatne fizikalne terapije) — samo za pregled, usluge se dodaju iz trake "Dodaj za korisnika". Socijalni radnik ne vidi pokretljivost i samostalnost.
 - Dugme "Više" u zaglavlju otvara meni (šta vidite zavisi od uloge): "Izmeni podatke", "Raspored perioda (20 godina)" i "Otpusti pacijenta" (uprava i socijalni radnik), "Istorija specifikacija" (uprava).
 - Otpušten korisnik: zaglavlje je sivo, sa oznakom "Otpušten" i datumom; umesto otpusta stoji dugme "Reaktivacija" (uprava i socijalni radnik) — ponovni prijem istog korisnika. Novi unosi za otpuštenog nisu mogući.`,
   },
@@ -206,7 +206,7 @@ Ostalo u prozoru:
     pages: [/^\/laundry/, /^\/hygiene-packages/, /^\/physio-extras/],
     text: `
 Meni "Dodatne usluge" (administrator i socijalni radnik), gore kartice "Usluge perionice veša", "Higijenski paket" i "Dodatne fizikalne terapije":
-- Za jednog korisnika najbrže je sa njegovog profila: u "Osnovno o korisniku" pored usluge dugme "Dodaj" — bez biranja korisnika.
+- Za jednog korisnika najbrže je sa njegovog profila: dugme usluge u traci "Dodaj za korisnika" — bez biranja korisnika. Ako je korisnik već imao tu uslugu, paket i "Od koga je" su unapred izabrani kao prošli put.
 1. Levo "Novi unos": "Korisnik" (kucajte ime), paket iz liste, "Datum početka korišćenja".
 2. "Od koga je": od doma (naplaćuje se u specifikaciji) ili od porodice / srodnika / staratelja (samo se beleži; "Ko tačno", npr. ćerka).
 3. "Naplaćuje se svakog meseca": usluga se sama upisuje u svaki period dok je uprava ne obustavi. Isključite za jednokratnu uslugu.
@@ -214,8 +214,7 @@ Meni "Dodatne usluge" (administrator i socijalni radnik), gore kartice "Usluge p
 - Dodatne fizikalne terapije: upisuje se "Koliko puta nedeljno".
 - Unos "od doma" koji upiše socijalni radnik odobrava uprava u "Za odobrenje".
 - Paketi i cene perionice i higijenskog paketa su u "Šabloni i cene" → "Perionica veša" / "Higijenski paket" (administrator): "Nova opcija", "Cena (RSD)" → "Dodaj"; olovka menja, korpa briše. Varijante dodatne fizikalne (bez cene) dodaju se na kartici "Dodatne fizikalne terapije", "Nova opcija" → "Dodaj".
-- Obustava mesečne usluge (uprava): dugme "Obustavi" i datum kada je korisnik prestao da koristi uslugu.
-- Sa profila korisnika: u "Osnovno o korisniku" pored usluge dugme "Dodaj" (paket i datum početka).`,
+- Obustava mesečne usluge (uprava): dugme "Obustavi" i datum kada je korisnik prestao da koristi uslugu.`,
   },
   {
     title: "Socijalni rad",
@@ -223,9 +222,9 @@ Meni "Dodatne usluge" (administrator i socijalni radnik), gore kartice "Usluge p
     pages: [/^\/social/, /^\/patients\/:id$/, /^\/$/],
     text: `
 - "Početna" socijalnog radnika:
-  - Gore su "Novi korisnik" i "Nova beleška", a ispod red "Sledeći korak" — najhitnija obaveza; "Otvori" vodi pravo na taj obrazac.
-  - Lista korisnika ("Kliknite na korisnika da otvorite dosije"), sa rokom koji kasni i dugmadima "Dosije" i "Karton". Prvo su korisnici sa brojem dosijea, pa ispod "U pripremi — bez broja dosijea".
-  - "Za uraditi" — procene, individualni planovi, pregledi plana i podsetnici, najhitnije prvo. Završen podsetnik: "Označi kao završeno".
+  - Gore je "Novi korisnik", a ispod red "Sledeći korak" — najhitnija obaveza; "Otvori" vodi pravo na taj obrazac.
+  - Lista korisnika ("Kliknite na korisnika da otvorite dosije"), sa rokom koji kasni i dugmadima "Dosije" i "Karton". Prvo su korisnici sa brojem dosijea, poređani po broju dosijea od manjeg ka većem, pa ispod "U pripremi — bez broja dosijea". I u "Korisnici" socijalni radnik vidi korisnike poređane po broju dosijea.
+  - "Za uraditi" — procene, individualni planovi i pregledi plana, najhitnije prvo.
   - Kad je na redu list praćenja, dugme "Upiši" otvara "Upis u list praćenja" odmah na početnoj, bez odlaska u dosije.
 - Pretraga u gornjoj traci (Ctrl K) nalazi korisnika i po broju dosijea.
 - Rokovi: procena 10 dana od prijema, individualni plan 10 dana od procene, pa pregled plana po roku iz plana; list praćenja na 30 dana. Oznaka "Kasni N dana" pokazuje šta kasni.
@@ -241,7 +240,7 @@ Novi korisnik (socijalni radnik i uprava):
 - Desno je panel "Dokumenta za prijem": dok kucate, vidi se koji su obrasci spremni, a narandžasto šta kom fali ("Nedostaje: …"). Klik na podatak koji fali vodi pravo na to polje. Klik na naziv obrasca (ili oko pored njega) otvara pregled obrasca sa do sada upisanim podacima, i pre čuvanja.
 - Ime jednog roditelja se ne kuca posebno: uzima se iz "Prezime i ime oca" (ako oca nema — iz imena majke).
 - "Isto lice kao u kontaktima": srodnik iz kontakata jednim klikom postaje podnosilac zahteva, obveznik, staratelj, osoba od poverenja ili poverenik.
-Profil korisnika → "Socijalno" ima tri dela: "Karton", "Dosije", "Beleške":
+Profil korisnika → "Socijalno" ima dva dela: "Karton" i "Dosije". U kartonu tekst sam počinje velikim slovom — ne morate ga kucati (osim e-pošte, telefona, broja dosijea i "Ko plaća smeštaj").
 - "Karton": podaci korisnika koji idu u sve dokumente ("Izmeni karton" — iste kartice kao kod novog korisnika: "Socijalno-anamnestički podaci" i "Prijem i ugovor", gde su osnov prestanka smeštaja — pod 8. "Ostalo" upišite opis — i "Datum prestanka smeštaja": kad ga upišete i potvrdite "Otpusti korisnika", korisnik se odmah otpušta), "Karton popunjen" (procenat) i "Istorija izmena". Šta fali stoji u narandžastoj traci "Nedostaje u kartonu": klik na podatak otvara izmenu tačno na tom polju (izmene po odeljcima više nema). Desno je pregled dosijea: "Prijem korisnika" i "Stručni postupak" sa stanjem svakog obrasca; klik na podatak koji fali otvara izmenu na tom polju, a "Word i štampa obrazaca" vodi u dosije.
 - "Kontakt osoba" se menja samo u kartonu ("Izmeni karton" → lica koja posećuju korisnika i "Koga obavestiti u slučaju bolesti-smrti:"); prozor za izmenu pacijenta ima dugme "Otvori karton".
 - "Dosije": gore birate "Prijem korisnika" (zahtev, odluka, izjave, saglasnosti, ugovor) ili "Stručni postupak" (procene, plan, praćenje, prestanak smeštaja). Svaki obrazac je jedan red sa dugmadima:
@@ -252,8 +251,7 @@ Profil korisnika → "Socijalno" ima tri dela: "Karton", "Dosije", "Beleške":
   - Kod procene, skale, plana i pregleda plana dugme "Prepiši iz prethodnog" prepisuje tekst iz poslednjeg zaključenog dokumenta iste vrste; menjate samo ono što je novo. "Poništi" vraća kako je bilo.
 - "Paket za prijem (.zip)" skida sve obrasce za prijem odjednom. Stariji primerci su pod "Raniji dokumenti".
 - Procena stepena podrške: "Skala za procenu intenziteta podrške", rezultat "Stepen podrške" (običan broj 1–4). Rimski brojevi (npr. II.1) ostaju isti i na ćirilici.
-- "Beleške": "Nova beleška" — "Datum", "Vrsta", "Naslov", "Beleška", "Kontakt" i "Podsetnik" (do kada nešto treba uraditi; pojavljuje se na početnoj). Beleška se menja ili briše na tri tačke pored nje.
-Meni "Socijalni karton": sve beleške (filter "Pacijent", "Vrsta"), "Obrasci doma" (prazni obrasci) i "Sopstveni šabloni" (Word šabloni doma: "Novi šablon" — "Iz popunjenog dokumenta" ili "Šablon sa poljima").
+Meni "Socijalni karton": rokovi za procene i planove svih korisnika i "Obrasci doma" (prazni obrasci za štampu).
 - Doktor socijalni karton samo čita.
 - Otpust: profil → "Više" → "Otpusti pacijenta" → "Datum otpusta" → "Potvrdi otpust" (ili tri tačke u listi korisnika, ili "Datum prestanka smeštaja" u kartonu). Dokument o prestanku je odmah dostupan, bez osvežavanja. Povratak: "Reaktivacija" (profil ili tri tačke u listi korisnika, kartica "Otpušteni") — jedan klik, bez prozora. Ako otpust još nije nastupio (datum je danas ili kasnije), otpust se samo poništava i sve ostaje kao pre. Ako je otpust prošao, korisnik je ponovo primljen od danas: karton ostaje, dokumentacija za novi boravak se pravi ponovo, a periodi kreću od danas. Aktivna specifikacija se zatvara na dan otpusta.`,
   },
