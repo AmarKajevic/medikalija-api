@@ -23,9 +23,9 @@ export default async function connectToDatabase(): Promise<void> {
     // funkcije ima svoj skup veza (podrazumevano do 100!), pa ih nekoliko instanci potroši
     // sve i Atlas odbija nove (TLS "alert number 80" → 503). Jedna instanca obrađuje malo
     // zahteva istovremeno, pa je dovoljno nekoliko veza; neaktivne se zatvaraju same.
-    // maxPoolSize: process.env.VERCEL ? 5 : 10,
-    // minPoolSize: 0,
-    // maxIdleTimeMS: 30_000,
+    maxPoolSize: process.env.VERCEL ? 5 : 10,
+    minPoolSize: 0,
+    maxIdleTimeMS: 30_000,
   });
 
   try {

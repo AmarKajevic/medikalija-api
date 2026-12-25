@@ -164,7 +164,8 @@ export const patientFacts = async (req: Request, res: Response) => {
   try {
     const id = param(req, "id");
     if (!mongoose.isValidObjectId(id)) throw httpError(400, "Neispravan korisnik.");
-    const fields = "kind name amount unitPriceRSD provider providerName date status recurring endDate";
+    // option: paket, da se pri sledećem dodavanju ista usluga ponudi unapred izabrana
+    const fields = "kind option name amount unitPriceRSD provider providerName date status recurring endDate";
     const [profile, recent, monthly] = await Promise.all([
       SocialProfile.findOne({ patient: id }).select("socialHealth contract").lean<{ socialHealth?: Record<string, string>; contract?: { priceEUR?: number | null; roomType?: string; categories?: number[] } }>(),
       SupplyEntry.find({ patient: id, recurring: { $ne: true }, status: { $ne: "rejected" } }).sort({ date: -1 }).limit(40).select(fields).lean(),
