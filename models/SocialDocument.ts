@@ -22,7 +22,7 @@ export const DOC_SECTIONS: Record<DocType, readonly string[]> = {
   assessment: ["needs", "priorityNeeds", "strengths", "risks", "abilities", "interests"],
   support_scale: ["duration", "otherProblems", "observations"],
   plan: ["otherProblems", "goals", "activities", "outcomes", "timeframe", "evaluationMethod", "responsible", "implementers"],
-  plan_review: ["otherProblems", "selfCare", "communication", "social", "family", "satisfaction", "progress", "adjustments"],
+  plan_review: ["selfCare", "communication", "social", "family", "satisfaction", "progress", "adjustments"],
   reassessment: ["changes", "socialHistory", "health", "selfCare", "mental", "socialTies", "risks", "needs", "userView", "conclusion"],
 };
 
@@ -33,7 +33,7 @@ export const LEGACY_SECTIONS: Record<DocType, readonly string[]> = {
   assessment: ["socialHistory", "health", "selfCare", "mental", "communication", "socialTies", "culture", "userView", "conclusion", "needs", "strengths", "risks", "interests"],
   support_scale: [],
   plan: ["summary", "adaptation"],
-  plan_review: ["changes", "conclusion"],
+  plan_review: ["changes", "conclusion", "otherProblems"],
   reassessment: [],
 };
 

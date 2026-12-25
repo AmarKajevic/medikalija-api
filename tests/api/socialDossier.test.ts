@@ -196,7 +196,7 @@ describe("pregled obrasca pre čuvanja (novi korisnik)", () => {
     assert.equal(res.body.fields.ime_prezime, "Mira Ilić");
     assert.equal(res.body.fields.datum_prijema, "01.12.2026.");
     assert.equal(res.body.fields.jmbg, PETAR_JMBG);
-    assert.equal(res.body.fields.poslovna_sposobnost, "svestan (orijentisan)");
+    assert.equal(res.body.fields.poslovna_sposobnost, "nije lišen poslovne sposobnosti");
     assert.match(res.body.fields.bracni_status, /udov/);
     assert.equal(res.body.fields.zaduzeni_zaposleni, `${social.name} ${social.lastName}`);
     assert.equal(res.body.lists.kontakti[0].kontakt_email, "j@primer.rs");
@@ -366,11 +366,13 @@ describe("Word šabloni", () => {
     const mail = (await as(social).get(`/api/social/merge-data/${patient._id}`)).body;
     assert.equal(mail.lists.kontakti[0].kontakt_email, "marko@primer.rs");
     assert.equal(mail.lists.kontakti[0].kontakt_red, "Marko Petrović, sin, 064 2, marko@primer.rs");
-    // Poslovna sposobnost: orijentisan, i nova opcija "svestan (orijentisan)"
+    // Poslovna sposobnost: "nije lišen poslovne sposobnosti"; raniji izbor "svestan" se čuva kao isti
     await as(social).patch(profileUrl(), { profile: { legalCapacity: "full" } });
-    assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.poslovna_sposobnost, "poslovno sposoban (orijentisan)");
+    assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.poslovna_sposobnost, "nije lišen poslovne sposobnosti");
     await as(social).patch(profileUrl(), { profile: { legalCapacity: "conscious" } });
-    assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.poslovna_sposobnost, "svestan (orijentisan)");
+    assert.equal((await SocialProfile.findOne({ patient: patient._id }))?.legalCapacity, "full");
+    await SocialProfile.updateOne({ patient: patient._id }, { $set: { legalCapacity: "conscious" } });
+    assert.equal((await as(social).get(`/api/social/merge-data/${patient._id}`)).body.fields.poslovna_sposobnost, "nije lišen poslovne sposobnosti", "stari zapis");
     // Osnov prestanka 8 "ostalo": oznaka i opis za odluku; opis se ne prikazuje uz druge osnove
     await as(social).patch(profileUrl(), { profile: { dischargeReason: 8, dischargeOther: "premeštaj u bolnicu" } });
     const other8 = (await as(social).get(`/api/social/merge-data/${patient._id}`)).body;

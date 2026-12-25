@@ -1,5 +1,5 @@
 // Skala za procenu intenziteta podrške (obrazac 11, čl. 14–15 Pravilnika o minimalnim standardima).
-// 26 indikatora u 4 oblasti; svaki se ocenjuje za "trenutno stanje (TS)" i "očekivani ishod (OI)".
+// 25 indikatora u 4 oblasti ("Radno angažovanje / obrazovanje" je izbačeno na zahtev doma); svaki se ocenjuje za "trenutno stanje (TS)" i "očekivani ishod (OI)".
 // Ocena (kao u metodologiji): 1 = najmanje samostalan (ne može sam), 4 = potpuno samostalan.
 // Stepen podrške po oblasti se čita iz zbira ocena (tabela 8.7), a dominantni stepen je NAJNIŽI
 // stepen među četiri oblasti (I = najviše podrške, IV = samostalno uz podsećanje).
@@ -28,14 +28,15 @@ export const SCALE_GROUPS = [
   {
     key: "instrumental",
     label: "Instrumentalne životne veštine",
-    bands: [15, 22, 30, 36],
+    // 8 stavki (bez "Radno angažovanje / obrazovanje"): granice tabele 8.7 za 9 stavki
+    // [15, 22, 30, 36] srazmerno svedene na 8 stavki (× 8/9, zaokruženo)
+    bands: [13, 20, 27, 32],
     items: [
       ["transport", "Korišćenje javnog prevoza"],
       ["services", "Korišćenje javnih službi"],
       ["shopping", "Kupovina (namirnice i ostalo)"],
       ["money", "Raspolaganje novcem"],
       ["housekeeping", "Održavanje higijene ličnog i zajedničkog prostora"],
-      ["work", "Radno angažovanje / obrazovanje"],
       ["cooking", "Pripremanje hrane i napitaka"],
       ["phone", "Korišćenje telefona"],
       ["orientationSpace", "Orijentacija u prostoru"],

@@ -35,19 +35,22 @@ describe("skala podrške", () => {
     const adl = [9, 15, 20, 24];
     assert.deepEqual([6, 9, 10, 15, 16, 20, 21, 24].map((n) => bandLevel(adl, n)), [1, 1, 2, 2, 3, 3, 4, 4]);
     assert.deepEqual([2, 3, 4, 5, 6, 7, 8].map((n) => bandLevel([3, 5, 7, 8], n)), [1, 1, 2, 2, 3, 3, 4]);
-    assert.equal(SCALE_ITEMS.length, 26, "6 + 9 + 9 + 2 indikatora");
+    assert.equal(SCALE_ITEMS.length, 25, "6 + 8 + 9 + 2 indikatora (bez radnog angažovanja)");
+    assert.equal(SCALE_ITEMS.includes("work"), false);
+    // IADL (8 stavki): granice [13, 20, 27, 32]
+    assert.deepEqual([8, 13, 14, 20, 21, 27, 28, 32].map((n) => bandLevel([13, 20, 27, 32], n)), [1, 1, 2, 2, 3, 3, 4, 4]);
 
-    // Primer II stepena iz priloga (K.B.): ADL 11, IADL 23, SOC 36, M 4 → stepeni 2, 3, 4, 2 → dominantni II
+    // Primer II stepena iz priloga (K.B.), bez radnog angažovanja: ADL 11, IADL 21, SOC 36, M 4 → stepeni 2, 3, 4, 2 → dominantni II
     const set = (pairs: Record<string, number>) => Object.fromEntries(Object.entries(pairs).map(([k, v]) => [k, { now: v, expected: v }]));
     const kb = set({
       toilet: 2, hygiene: 2, dressing: 2, footwear: 1, meals: 2, medication: 2,
-      transport: 2, services: 2, money: 4, shopping: 2, housekeeping: 2, work: 2, cooking: 1, phone: 4, orientationSpace: 4,
+      transport: 2, services: 2, money: 4, shopping: 2, housekeeping: 2, cooking: 1, phone: 4, orientationSpace: 4,
       rules: 4, peers: 4, others: 4, family: 4, groups: 4, danger: 4, orientationTime: 4, communication: 4, aggression: 4,
       indoor: 2, outdoor: 2,
     });
     const s = scaleSummary(kb);
-    assert.deepEqual(s.groups.map((g) => [g.now, g.levelNow]), [[11, 2], [23, 3], [36, 4], [4, 2]]);
-    assert.equal(s.totalNow, 74);
+    assert.deepEqual(s.groups.map((g) => [g.now, g.levelNow]), [[11, 2], [21, 3], [36, 4], [4, 2]]);
+    assert.equal(s.totalNow, 72);
     assert.equal(s.level, 2);
 
     // R+/R-: napredak i nazadovanje po stavci
@@ -120,7 +123,7 @@ describe("karton: podaci iz obrazaca", () => {
         dischargeReason: 2,
       },
     });
-    // Sve ocene 3 (ADL 18, IADL 27, SOC 27, M 6) → III stepen u svakoj oblasti → III
+    // Sve ocene 3 (ADL 18, IADL 24, SOC 27, M 6) → III stepen u svakoj oblasti → III
     const scale = Object.fromEntries(SCALE_ITEMS.map((k) => [k, { now: 3, expected: 4 }]));
     const created = await as(social).post("/api/social/documents", { patientId: String(patient._id), type: "support_scale", date: "2026-09-05", scale, sections: { observations: "Saradljiva." } });
     assert.equal(created.status, 201, created.body.message);
@@ -160,10 +163,10 @@ describe("karton: podaci iz obrazaca", () => {
     assert.equal(f.p_saglasan, "saglasan", "potpisnik je sin");
     assert.equal(f.stepen, "3");
     assert.equal(f.sk_toilet_ts, "3");
-    assert.equal(f.sk_work_oi, "4");
-    assert.equal(f.sk_ukupno_ts, "78");
+    assert.equal(f.sk_work_oi, undefined, "radno angažovanje je izbačeno");
+    assert.equal(f.sk_ukupno_ts, "75");
     assert.equal(f.sk_stepen_daily_ts, "3");
-    assert.equal(f.sk_rplus, "26");
+    assert.equal(f.sk_rplus, "25");
     assert.equal(f.sk_stepen, "3");
     assert.equal(f.sk_observations, "Saradljiva.");
     assert.equal(f.pp_attitude, "Saglasna.");

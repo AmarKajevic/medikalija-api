@@ -167,7 +167,8 @@ const PROFILE_FIELDS: Record<string, Parser> = {
     if (typeof v !== "string" || v.trim().length > 120) throw httpError(400, "Ko plaća smeštaj: najviše 120 znakova.");
     return v.trim().replace(/\s+/g, " ");
   },
-  legalCapacity: (v) => oneOf(v ?? "", LEGAL_CAPACITY, "Poslovna sposobnost"),
+  // "svestan (orijentisan)" više ne postoji kao izbor: čuva se kao "nije lišen poslovne sposobnosti"
+  legalCapacity: (v) => oneOf(v === "conscious" ? "full" : (v ?? ""), LEGAL_CAPACITY, "Poslovna sposobnost"),
   guardian: (v) => {
     const g = obj(v);
     return {

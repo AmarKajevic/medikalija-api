@@ -235,7 +235,7 @@ Novi korisnik (socijalni radnik i uprava):
 - Srodniku se mogu upisati dva broja telefona ("Drugi telefon") i e-pošta; sve ide u obrasce.
 3. "Sačuvaj korisnika". Nesačuvan unos ostaje zapamćen na tom računaru ("Počni ispočetka" ga briše).
 - Kad se upiše JMBG, sami se popune datum rođenja i pol. Mesto i adresu prepišite sa lične karte (iz broja lične karte se ne mogu dobiti).
-- "9. Školska sprema:" bira se iz liste (bez škole, OŠ, SSS, VSS). U "10. Socijalni status:" postoji i TNP (tuđa nega i pomoć); u poslovnoj sposobnosti: "poslovno sposoban (orijentisan)", "svestan (orijentisan)", delimično/potpuno lišen i "privremeno starateljstvo".
+- "9. Školska sprema:" bira se iz liste (bez škole, OŠ, SSS, VSS). U "10. Socijalni status:" postoji i TNP (tuđa nega i pomoć); u poslovnoj sposobnosti: "nije lišen poslovne sposobnosti", delimično/potpuno lišen i "privremeno starateljstvo".
 - "Ko plaća smeštaj": izaberite ili ukucajte novu opciju. "Redovna lična primanja (iznos)": samo iznos, npr. 38.500 dinara.
 - "Dodatne usluge" počinju od datuma prijema.
 - Desno je panel "Dokumenta za prijem": dok kucate, vidi se koji su obrasci spremni, a narandžasto šta kom fali ("Nedostaje: …"). Klik na podatak koji fali vodi pravo na to polje. Klik na naziv obrasca (ili oko pored njega) otvara pregled obrasca sa do sada upisanim podacima, i pre čuvanja.
