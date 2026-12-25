@@ -6,7 +6,7 @@ import mongoose, { type InferSchemaType } from "mongoose";
 
 export const SEX = ["", "M", "Ž"] as const;
 export const MARITAL_STATUS = ["", "single", "married", "partnership", "divorced", "widowed"] as const;
-/** conscious = svestan i orijentisan (bez odluke o poslovnoj sposobnosti) */
+/** full = nije lišen poslovne sposobnosti; conscious = raniji izbor "svestan (orijentisan)" — prikazuje se isto kao full */
 export const LEGAL_CAPACITY = ["", "full", "conscious", "partial", "none", "temporary"] as const;
 export const PLACEMENT_BASIS = ["", "contract", "csr"] as const;
 /** Stari izbori (ključevi); novi zapisi čuvaju sam tekst izbora, npr. "svojom penzijom + porodica" */

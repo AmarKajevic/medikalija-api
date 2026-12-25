@@ -154,7 +154,7 @@ export const MERGE_LISTS: MergeListDef[] = [
 const LABELS: Record<string, Record<string, string>> = {
   sex: { M: "muški", Ž: "ženski" },
   marital: { single: "neoženjen / neudata", married: "u braku", partnership: "vanbračna zajednica", divorced: "razveden / razvedena", widowed: "udovac / udovica" },
-  legal: { full: "poslovno sposoban (orijentisan)", conscious: "svestan (orijentisan)", partial: "delimično lišen poslovne sposobnosti", none: "potpuno lišen poslovne sposobnosti", temporary: "pod privremenim starateljstvom" },
+  legal: { full: "nije lišen poslovne sposobnosti", conscious: "nije lišen poslovne sposobnosti", partial: "delimično lišen poslovne sposobnosti", none: "potpuno lišen poslovne sposobnosti", temporary: "pod privremenim starateljstvom" },
   placement: { contract: "ugovor", csr: "rešenje centra za socijalni rad" },
   payer: { resident: "svojom penzijom", family: "porodica", csr: "CSR / opština", mixed: "više platilaca", other: "drugo" },
   pension: { old_age: "starosna", family: "porodična", disability: "invalidska", foreign: "inostrana", none: "bez penzije", tnp: "tuđa nega i pomoć (TNP)", other: "drugo" },
