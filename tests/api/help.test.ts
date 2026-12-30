@@ -76,6 +76,25 @@ describe("pomoćnik", () => {
     assert.deepEqual(screenSections("nurse", "/approvals"), [], "sestra nema taj ekran");
     assert.ok(screenSections("nurse", "/patients/:id").some((t) => t.startsWith("Upis nege")));
     assert.deepEqual(screenSections("admin", ""), []);
+    // Početna: uprava dobija opis svoje početne (prioriteti, prečice), doktor svoje
+    assert.equal(screenSections("admin", "/")[0], "Početna strana (uprava)");
+    assert.equal(screenSections("doctor", "/")[0], "Početna strana (doktor)");
+    assert.ok(!screenSections("nurse", "/").includes("Početna strana (uprava)"));
+  });
+
+  test("profil po ulozi: tačna dugmad u zaglavlju i traci, bez menija Više", () => {
+    assert.match(guideFor("admin"), /"Prioritetni korisnici"/);
+    assert.match(guideFor("admin"), /Traka "Dodaj za korisnika": "Porodične zalihe", "Perionica veša", "Higijenski paket", "Dodatna fizikalna", "Fizikalna terapija", "Lekarski izveštaj", "Termin"/);
+    assert.match(guideFor("social-worker"), /Dugmad u zaglavlju: "Izmeni podatke", "Raspored perioda \(20 godina\)" i "Otpusti pacijenta"/);
+    assert.doesNotMatch(guideFor("social-worker"), /"Istorija specifikacija"/);
+    assert.match(guideFor("nurse"), /Traka "Dodaj za korisnika": "Porodične zalihe" i "Termin"/);
+    assert.doesNotMatch(guideFor("nurse"), /"Prioritetni korisnici"/);
+    assert.match(guideFor("nurse"), /"Moji nedavni unosi"/);
+    for (const role of ["admin", "main-nurse", "nurse", "doctor", "social-worker", "physiotherapist", "caregiver"]) {
+      // "Manje"/"Više" kod nege su strelice za broj puta; menija "Više" u zaglavlju nema
+      assert.doesNotMatch(guideFor(role), /Dugme "Više"|"Više" →|→ "Više"|\("Više"\)/, `${role}: nema menija Više`);
+      assert.match(guideFor(role), /"Označi sve kao pročitano"/, `${role}: zvonce`);
+    }
   });
 
   // Nazivi pod navodnicima u uputstvu moraju postojati u frontendu (inače pomoćnik vodi na dugme

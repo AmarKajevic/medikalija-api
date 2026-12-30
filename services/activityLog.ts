@@ -177,6 +177,7 @@ const RULES: Rule[] = [
       return { label, area: supplyArea(c), detail: supplyName(c) };
     },
   }),
+  r("PUT", "/supplies/entries/:id", "Izmenjena dodatna fizikalna terapija", "billing", undefined, { lookup: findEntry, more: supply("Izmenjena dodatna fizikalna terapija") }),
   r("DELETE", "/supplies/entries/:id", "Obrisan unos usluge", "billing", undefined, { lookup: findEntry, more: supply("Obrisan unos usluge") }),
   r("POST", "/supplies/entries/:id/accept", "Odobrena usluga", "billing", undefined, {
     lookup: findEntry,
@@ -229,12 +230,14 @@ const RULES: Rule[] = [
   r("PATCH", "/medicine/form", "Lekovi razvrstani po vrsti", "inventory"),
   r("PUT", "/medicine/patient-stock/:id", "Izmenjena porodična zaliha leka", "inventory"),
   r("DELETE", "/medicine/patient-stock/:id", "Obrisana porodična zaliha leka", "inventory"),
+  r("PUT", "/articles/patient/:patientId/stock/:articleId", "Izmenjena porodična zaliha potrošnog materijala", "inventory"),
+  r("DELETE", "/articles/patient/:patientId/stock/:articleId", "Obrisana porodična zaliha potrošnog materijala", "inventory"),
   r("POST", "/articles/add", "Potrošni materijal dodat na stanje", "inventory"),
   r("PUT", "/articles/:id", "Izmenjen potrošni materijal / dopuna stanja", "inventory"),
   r("DELETE", "/articles/:id", "Obrisan potrošni materijal", "inventory"),
-  r("POST", "/medicine-reserve/move", "Lek premešten u rezervu", "inventory"),
-  r("POST", "/medicine-reserve/return", "Lek vraćen iz rezerve", "inventory"),
-  r("DELETE", "/medicine-reserve/:id", "Obrisan lek iz rezerve", "inventory"),
+  r("POST", "/medicine-reserve/move", "Premešteno u rezervu", "inventory"),
+  r("POST", "/medicine-reserve/return", "Vraćeno iz rezerve", "inventory"),
+  r("DELETE", "/medicine-reserve/:id", "Obrisano iz rezerve", "inventory"),
   r("POST", "/stock-issues", "Izdato kuhinji sa stanja", "inventory", undefined, { more: (c) => ({ detail: `${String(sub(c.payload?.issue)?.name ?? "")} × ${String(sub(c.payload?.issue)?.amount ?? "")}` }) }),
   r("DELETE", "/stock-issues/:id", "Poništeno izdavanje kuhinji (vraćeno na stanje)", "inventory", undefined, { lookup: (m) => lean(StockIssue.findById(m[1], { name: 1 })) }),
 

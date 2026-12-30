@@ -1,10 +1,14 @@
 import Notification from "../models/Notification.js";
 import type { Request, Response } from "express";
 import { param } from "../utils/http.js";
+import { isManagerRole } from "../middleware/requireRole.js";
+import { notifyExpiringSpecifications } from "../services/specExpiry.js";
 
 export const getNotifications = async (req: Request, res: Response) => {
   try {
-    const userId = req.user._id; // 🔥 ispravka
+    const userId = req.user._id;
+    // Uprava: obaveštenja o specifikacijama koje ističu stižu i kad niko ne otvori početnu
+    if (isManagerRole(req.user.role)) await notifyExpiringSpecifications();
 
     const list = await Notification.find({ userId })
       .sort({ createdAt: -1 })
@@ -35,7 +39,8 @@ export const markAllAsRead = async (req: Request, res: Response) => {
 };
 export const markReadOne = async (req: Request, res: Response) => {
   try {
-    await Notification.findByIdAndUpdate(param(req, "id"), { isRead: true });
+    // Samo svoje obaveštenje
+    await Notification.updateOne({ _id: param(req, "id"), userId: req.user._id }, { isRead: true });
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false });

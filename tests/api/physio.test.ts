@@ -75,6 +75,23 @@ describe("fizikalna terapija", () => {
     assert.equal((await spec()).totalPrice, 2300);
   });
 
+  test("vanredna koju unese uprava odmah ide u specifikaciju; bez cene u cenovniku ostaje na odobrenju uz poruku", async () => {
+    const noPrice = await log(admin, [{ type: "physio", physioKind: "active", extra: true }]);
+    assert.equal(noPrice.status, 201, noPrice.body.message);
+    assert.equal(noPrice.body.entries[0].status, "pending");
+    assert.equal(noPrice.body.applied[0].ok, false);
+    assert.match(noPrice.body.applied[0].message, /Šabloni i cene → Fizikalna terapija/);
+
+    await request(app).put("/api/physio-prices/group").set(authHeader(admin)).send({ priceRSD: 900 });
+    const res = await log(admin, [{ type: "physio", physioKind: "group", extra: true }, { type: "physio", physioKind: "group" }]);
+    assert.equal(res.status, 201, res.body.message);
+    const [extra, regular] = res.body.entries;
+    assert.equal(extra.status, "accepted");
+    assert.equal(regular.status, "logged", "redovna se samo beleži");
+    const item = must((await spec()).items.find((i: { category?: string }) => i.category === "physio"));
+    assert.equal(item.price, 900);
+  });
+
   test("ko šta sme: sestra ne unosi terapiju, fizioterapeut ne unosi lekove i ne vidi specifikacije", async () => {
     assert.equal((await log(nurse, [{ type: "physio", physioKind: "active" }])).status, 403);
     assert.equal((await log(physio, [{ type: "care", itemId: "64b000000000000000000000" }])).status, 403);

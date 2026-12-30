@@ -156,7 +156,8 @@ export async function deleteSupplyEntry(entryId: unknown, user: Actor) {
   const entry = await SupplyEntry.findById(entryId).catch(() => null);
   if (!entry) throw httpError(404, "Unos nije pronađen.");
   const manager = isManagerRole(user.role);
-  if (!manager && (String(entry.createdBy) !== String(user._id) || entry.status === "accepted" || entry.status === "processing")) {
+  // Dodatna fizikalna je samo evidencija (ne naplaćuje se): briše je svako ko vodi dodatne usluge
+  if (!manager && entry.kind !== "physio" && (String(entry.createdBy) !== String(user._id) || entry.status === "accepted" || entry.status === "processing")) {
     throw httpError(403, "Možete obrisati samo svoje unose koji još nisu u specifikaciji.");
   }
   if (entry.status === "processing") throw httpError(409, "Unos je upravo u obradi. Pokušajte ponovo.");
@@ -167,6 +168,37 @@ export async function deleteSupplyEntry(entryId: unknown, user: Actor) {
   for (const c of entry.charges ?? []) {
     if (c.specItem) await removeSpecItem(c.specification, c.specItem).catch(() => {});
   }
+}
+
+/**
+ * Izmena dodatne fizikalne terapije (samo evidencija, bez naplate): opcija ili koliko puta
+ * nedeljno, datum od kada i napomena. Perionica i higijena se ne menjaju (briše se pa unosi ponovo,
+ * jer su naplaćene u specifikaciji).
+ */
+export async function updatePhysioEntry(entryId: unknown, input: { optionId?: unknown; timesPerWeek?: unknown; date?: unknown; note?: unknown }) {
+  const entry = await SupplyEntry.findById(entryId).catch(() => null);
+  if (!entry) throw httpError(404, "Unos nije pronađen.");
+  if (entry.kind !== "physio") throw httpError(400, "Menja se samo dodatna fizikalna terapija.");
+  if (input.optionId !== undefined || input.timesPerWeek !== undefined) {
+    const weekly = input.optionId === undefined || input.optionId === "" || input.optionId === null ? Number(input.timesPerWeek) : null;
+    if (weekly !== null) {
+      if (!(Number.isInteger(weekly) && weekly >= 1 && weekly <= 21)) throw httpError(400, "Upišite koliko puta nedeljno (1–21).");
+      entry.set({ option: null, name: weeklyText(weekly) });
+    } else {
+      if (!mongoose.isValidObjectId(input.optionId)) throw httpError(400, "Izaberite opciju.");
+      const option = await SupplyOption.findOne({ _id: input.optionId, kind: "physio" }).lean<{ _id: mongoose.Types.ObjectId; name: string }>();
+      if (!option) throw httpError(404, "Opcija nije pronađena.");
+      entry.set({ option: option._id, name: option.name });
+    }
+  }
+  if (input.date !== undefined) {
+    const date = input.date ? new Date(String(input.date)) : null;
+    if (!date || Number.isNaN(date.getTime())) throw httpError(400, "Neispravan datum.");
+    entry.date = date;
+  }
+  if (input.note !== undefined) entry.note = typeof input.note === "string" ? input.note.trim().slice(0, 500) : "";
+  await entry.save();
+  return entry;
 }
 
 // ---------- mesečne usluge ----------

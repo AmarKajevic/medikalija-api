@@ -9,7 +9,7 @@ import { errorMessage, httpError, statusOf } from "../utils/errors.js";
 import { param } from "../utils/http.js";
 import { isManagerRole } from "../middleware/requireRole.js";
 import { round2 } from "../services/specificationCharges.js";
-import { acceptSupplyEntry, createSupplyEntry, deleteSupplyEntry, parseKind, rejectSupplyEntry, stopSupplyEntry } from "../services/supplies.js";
+import { acceptSupplyEntry, createSupplyEntry, deleteSupplyEntry, parseKind, rejectSupplyEntry, stopSupplyEntry, updatePhysioEntry } from "../services/supplies.js";
 import { addDays, today } from "../utils/dateUtils.js";
 
 const fail = (res: Response, err: unknown) => {
@@ -125,6 +125,16 @@ export const removeEntry = async (req: Request, res: Response) => {
   }
 };
 
+// PUT /api/supplies/entries/:id — izmena dodatne fizikalne terapije (opcija / puta nedeljno, datum, napomena)
+export const updateEntry = async (req: Request, res: Response) => {
+  try {
+    const entry = await updatePhysioEntry(param(req, "id"), req.body ?? {});
+    res.json({ success: true, entry, message: "Izmena je sačuvana." });
+  } catch (err) {
+    fail(res, err);
+  }
+};
+
 export const acceptEntry = async (req: Request, res: Response) => {
   try {
     const { entry, message } = await acceptSupplyEntry(param(req, "id"), req.user);
@@ -165,7 +175,7 @@ export const patientFacts = async (req: Request, res: Response) => {
     const id = param(req, "id");
     if (!mongoose.isValidObjectId(id)) throw httpError(400, "Neispravan korisnik.");
     // option: paket, da se pri sledećem dodavanju ista usluga ponudi unapred izabrana
-    const fields = "kind option name amount unitPriceRSD provider providerName date status recurring endDate";
+    const fields = "kind option name amount unitPriceRSD provider providerName date note status recurring endDate";
     const [profile, recent, monthly] = await Promise.all([
       SocialProfile.findOne({ patient: id }).select("socialHealth contract").lean<{ socialHealth?: Record<string, string>; contract?: { priceEUR?: number | null; roomType?: string; categories?: number[] } }>(),
       SupplyEntry.find({ patient: id, recurring: { $ne: true }, status: { $ne: "rejected" } }).sort({ date: -1 }).limit(40).select(fields).lean(),

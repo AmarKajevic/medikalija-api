@@ -202,6 +202,30 @@ describe("dodatna fizikalna po broju puta nedeljno", () => {
   });
 });
 
+describe("izmena i brisanje dodatne fizikalne terapije", () => {
+  test("menja se broj puta nedeljno, opcija, datum i napomena; briše je i drugi socijalni radnik i uprava", async () => {
+    const created = await as(admin).post("/api/supplies/entries", { kind: "physio", patientId, timesPerWeek: 2, date: "2026-12-01" });
+    const id = created.body.entry._id as string;
+    let res = await as(social).put(`/api/supplies/entries/${id}`, { timesPerWeek: 3, date: "2026-12-05", note: "Posle operacije kuka" });
+    assert.equal(res.status, 200, res.body.message);
+    assert.equal(res.body.entry.name, "3 puta nedeljno");
+    assert.equal(res.body.entry.note, "Posle operacije kuka");
+    assert.equal(res.body.entry.date.slice(0, 10), "2026-12-05");
+    const opt = await option("physio", "Magnetna terapija", 0);
+    res = await as(social).put(`/api/supplies/entries/${id}`, { optionId: opt });
+    assert.equal(res.body.entry.name, "Magnetna terapija");
+    assert.equal((await as(social).put(`/api/supplies/entries/${id}`, { timesPerWeek: 0 })).status, 400);
+    assert.equal((await as(nurse).put(`/api/supplies/entries/${id}`, { timesPerWeek: 2 })).status, 403);
+    // Perionica se ne menja (naplaćuje se) — briše se pa unosi ponovo
+    const laundry = await as(admin).post("/api/supplies/entries", { kind: "laundry", patientId, optionId: await option(), provider: "relative" });
+    assert.equal((await as(admin).put(`/api/supplies/entries/${laundry.body.entry._id}`, { note: "x" })).status, 400);
+    // Unos koji je upisala uprava briše i socijalni radnik (samo evidencija)
+    assert.equal((await as(social).del(`/api/supplies/entries/${id}`)).status, 200);
+    // Tuđi unos perionice socijalni radnik ne briše
+    assert.equal((await as(social).del(`/api/supplies/entries/${laundry.body.entry._id}`)).status, 403);
+  });
+});
+
 describe("lista korisnika", () => {
   test("broj dosijea iz socijalnog kartona", async () => {
     await SocialProfile.create({ patient: patientId, dossierNumber: "SR-2026/087" });
