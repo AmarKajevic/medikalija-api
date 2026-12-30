@@ -112,6 +112,17 @@ describe("socijalni profil", () => {
     assert.equal((await as(social).patch(profileUrl(), { patient: { name: " " } })).status, 400);
   });
 
+  test("posetilac ima JMBG i broj lične karte (upisuju se jednom); neispravan JMBG se ne čuva", async () => {
+    const jmbg = jmbgFrom("150596571000");
+    const ok = await as(social).patch(profileUrl(), { profile: { contacts: [{ name: "Ana Petrović", relation: "ćerka", jmbg: ` ${jmbg} `, idCardNumber: " 012345678 " }] } });
+    assert.equal(ok.status, 200, ok.body.message);
+    assert.equal(ok.body.profile.contacts[0].jmbg, jmbg);
+    assert.equal(ok.body.profile.contacts[0].idCardNumber, "012345678");
+    const bad = await as(social).patch(profileUrl(), { profile: { contacts: [{ name: "Ana Petrović", jmbg: "1234567890123" }] } });
+    assert.equal(bad.status, 400);
+    assert.match(bad.body.message, /JMBG lica "Ana Petrović"/);
+  });
+
   test("JMBG dopunjuje datum rođenja i pol; ne sme se razlikovati od unetog datuma; ne sme se ponoviti", async () => {
     await Patient.updateOne({ _id: patient._id }, { $set: { dateOfBirth: null } });
     const res = await as(social).patch(profileUrl(), { profile: { jmbg: ` ${PETAR_JMBG} ` } });

@@ -203,6 +203,8 @@ const PROFILE_FIELDS: Record<string, Parser> = {
         phone2: str(c.phone2, 60),
         email: str(c.email, 120),
         address: str(c.address, 200),
+        jmbg: jmbgOf(`JMBG lica "${str(c.name, 120)}"`)(c.jmbg),
+        idCardNumber: str(c.idCardNumber, 30),
         emergency: c.emergency === true,
         note: str(c.note, 300),
       })),

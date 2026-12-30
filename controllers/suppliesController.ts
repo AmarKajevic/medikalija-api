@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 import SupplyOption from "../models/SupplyOption.js";
 import SupplyEntry from "../models/SupplyEntry.js";
 import SocialProfile from "../models/SocialProfile.js";
+import NurseEntry from "../models/NurseEntry.js";
 import { errorMessage, httpError, statusOf } from "../utils/errors.js";
 import { param } from "../utils/http.js";
 import { isManagerRole } from "../middleware/requireRole.js";
@@ -176,7 +177,7 @@ export const patientFacts = async (req: Request, res: Response) => {
     if (!mongoose.isValidObjectId(id)) throw httpError(400, "Neispravan korisnik.");
     // option: paket, da se pri sledećem dodavanju ista usluga ponudi unapred izabrana
     const fields = "kind option name amount unitPriceRSD provider providerName date note status recurring endDate";
-    const [profile, recent, monthly] = await Promise.all([
+    const [profile, recent, monthly, physioDone] = await Promise.all([
       SocialProfile.findOne({ patient: id }).select("socialHealth contract").lean<{ socialHealth?: Record<string, string>; contract?: { priceEUR?: number | null; roomType?: string; categories?: number[] } }>(),
       SupplyEntry.find({ patient: id, recurring: { $ne: true }, status: { $ne: "rejected" } }).sort({ date: -1 }).limit(40).select(fields).lean(),
       // Mesečne usluge: one u toku (ili na odobrenju) i one obustavljene u poslednjih mesec dana
@@ -184,14 +185,21 @@ export const patientFacts = async (req: Request, res: Response) => {
         .sort({ date: -1 })
         .select(fields)
         .lean(),
+      // Urađene fizikalne terapije (redovne i vanredne): vidi ih svako ko vidi "Osnovno", i socijalni radnik
+      NurseEntry.find({ patient: id, type: "physio", status: { $ne: "rejected" } })
+        .sort({ performedAt: -1 })
+        .limit(5)
+        .select("name extra performedAt status chargedPrice")
+        .lean(),
     ]);
     const entries = [...monthly, ...recent];
     const sh = profile?.socialHealth ?? {};
-    const contract = CONTRACT_ROLES.includes(req.user.role) && profile?.contract
+    // Cena iz ugovora: uvek se prikazuje upravi i socijalnom radniku (i kad još nije upisana)
+    const contract = CONTRACT_ROLES.includes(req.user.role)
       ? {
-          priceEUR: profile.contract.priceEUR ?? null,
-          room: ROOM_LABEL[profile.contract.roomType ?? ""] ?? "",
-          categories: profile.contract.categories ?? [],
+          priceEUR: profile?.contract?.priceEUR ?? null,
+          room: ROOM_LABEL[profile?.contract?.roomType ?? ""] ?? "",
+          categories: profile?.contract?.categories ?? [],
         }
       : null;
     res.json({
@@ -201,6 +209,7 @@ export const patientFacts = async (req: Request, res: Response) => {
       laundry: entries.filter((e) => e.kind === "laundry").slice(0, 5),
       hygiene: entries.filter((e) => e.kind === "hygiene").slice(0, 5),
       physio: entries.filter((e) => e.kind === "physio").slice(0, 5),
+      physioDone,
       canManage: isManagerRole(req.user.role) || req.user.role === "social-worker",
     });
   } catch (err) {
