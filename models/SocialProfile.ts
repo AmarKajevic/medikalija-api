@@ -55,6 +55,9 @@ const contactSchema = new mongoose.Schema(
     phone2: str(60),
     email: str(120),
     address: str(200),
+    /** JMBG i lična karta — upisuju se jednom ovde, pa se prenose kad lice postane podnosilac/obveznik */
+    jmbg: str(20),
+    idCardNumber: str(30),
     /** Obaveštava se u hitnim slučajevima */
     emergency: { type: Boolean, default: false },
     note: str(300),
