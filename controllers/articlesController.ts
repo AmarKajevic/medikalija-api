@@ -338,7 +338,38 @@ const getPatientStockArticles = async (req: Request, res: Response) => {
 }
 
 
+// Porodično stanje potrošnog materijala jednog korisnika (uprava): ispravka količine i uklanjanje
+// PUT /api/articles/patient/:patientId/stock/:articleId { quantity }
+const setPatientArticle = async (req: Request, res: Response) => {
+  try {
+    const quantity = Number(String(req.body?.quantity ?? "").replace(",", "."));
+    if (!Number.isFinite(quantity) || quantity < 0 || quantity > 100_000) return res.status(400).json({ success: false, message: "Unesite ispravnu količinu." });
+    const row = await PatientArticle.findOneAndUpdate(
+      { patient: param(req, "patientId"), article: param(req, "articleId") },
+      { $set: { quantity: Math.round(quantity * 100) / 100 } },
+      { new: true }
+    ).catch(() => null);
+    if (!row) return res.status(404).json({ success: false, message: "Stavka nije na porodičnom stanju." });
+    return res.json({ success: true, patientArticle: row });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: errorMessage(error) });
+  }
+};
+
+// DELETE /api/articles/patient/:patientId/stock/:articleId
+const deletePatientArticle = async (req: Request, res: Response) => {
+  try {
+    const r = await PatientArticle.deleteOne({ patient: param(req, "patientId"), article: param(req, "articleId") }).catch(() => null);
+    if (!r?.deletedCount) return res.status(404).json({ success: false, message: "Stavka nije na porodičnom stanju." });
+    return res.json({ success: true, message: "Uklonjeno sa porodičnog stanja." });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: errorMessage(error) });
+  }
+};
+
 export {
+  setPatientArticle,
+  deletePatientArticle,
   addArticle,
   updateArticle,
   deleteArticle,

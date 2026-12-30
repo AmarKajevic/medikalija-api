@@ -1,6 +1,8 @@
 import Medicine from "../models/Medicine.js";
 import MedicineReserve from "../models/medicineReserve.js";
 import PatientMedicine from "../models/PatientMedicine.js";
+import Article from "../models/Articles.js";
+import PatientArticle from "../models/PatientArticle.js";
 import type { Request, Response } from "express";
 import type { Types } from "mongoose";
 import { errorMessage, statusOf } from "../utils/errors.js";
@@ -20,16 +22,53 @@ async function upsertReserve(
   amount: number,
   source: "home" | "family",
   patientId: Types.ObjectId | string | null,
-  userId: Types.ObjectId
+  userId: Types.ObjectId,
+  kind: "medicine" | "article" = "medicine"
 ) {
+  const ref = kind === "article" ? { kind, article: medicine._id } : { medicine: medicine._id, kind: { $ne: "article" } };
   await MedicineReserve.findOneAndUpdate(
-    { medicine: medicine._id, source, patient: patientId || null },
+    { ...ref, source, patient: patientId || null },
     {
       $inc: { amount },
-      $setOnInsert: { name: medicine.name, pricePerUnit: medicine.pricePerUnit, createdBy: userId },
+      $setOnInsert: { name: medicine.name, pricePerUnit: medicine.pricePerUnit, createdBy: userId, ...(kind === "article" ? {} : { kind: "medicine" }) },
     },
     { upsert: true }
   );
+}
+
+// Potrošni materijal doma: atomično umanjenje / dodavanje stanja (kao kod lekova)
+async function takeHomeArticle(articleId: unknown, amount: number) {
+  const article = await Article.findOneAndUpdate({ _id: articleId, quantity: { $gte: amount } }, { $inc: { quantity: -amount } }, { new: true });
+  if (article) {
+    recalcPackages(article);
+    await Article.updateOne({ _id: article._id }, { $set: { packageCount: article.packageCount } });
+  }
+  return article;
+}
+async function addHomeArticle(articleId: unknown, amount: number) {
+  const article = await Article.findOneAndUpdate({ _id: articleId }, { $inc: { quantity: amount } }, { new: true });
+  if (article) {
+    recalcPackages(article);
+    await Article.updateOne({ _id: article._id }, { $set: { packageCount: article.packageCount } });
+  }
+  return article;
+}
+
+// Potrošni materijal u rezervu: sa stanja doma ili porodičnog stanja korisnika (articleId = šifarnik)
+async function moveArticle(req: Request, res: Response, articleId: unknown, source: "home" | "family", patientId: unknown, amount: number) {
+  const article = await Article.findById(articleId).lean<{ _id: Types.ObjectId; name: string; price?: number }>().catch(() => null);
+  if (!article) return res.status(404).json({ success: false, message: "Potrošni materijal nije pronađen." });
+  const src = { _id: article._id, name: article.name, pricePerUnit: article.price ?? null };
+  if (source === "home") {
+    if (!(await takeHomeArticle(article._id, amount))) return res.status(400).json({ success: false, message: "Nema dovoljno na stanju doma." });
+    await upsertReserve(src, amount, "home", null, req.user._id, "article");
+    return res.status(200).json({ success: true });
+  }
+  if (!patientId) return res.status(400).json({ success: false, message: "Izaberite pacijenta." });
+  const taken = await PatientArticle.updateOne({ patient: patientId, article: article._id, quantity: { $gte: amount } }, { $inc: { quantity: -amount } });
+  if (taken.modifiedCount === 0) return res.status(400).json({ success: false, message: "Nema dovoljno na porodičnom stanju." });
+  await upsertReserve(src, amount, "family", String(patientId), req.user._id, "article");
+  return res.status(200).json({ success: true });
 }
 
 const MAX_MOVE = 100_000;
@@ -63,6 +102,12 @@ export const moveToReserve = async (req: Request, res: Response) => {
   try {
     const { medicineId, source, patientId } = req.body ?? {};
     const moveAmount = parseAmount(req.body?.amount);
+    if (req.body?.kind === "article") {
+      if (!req.body.articleId || moveAmount === null || !["home", "family"].includes(source)) {
+        return res.status(400).json({ success: false, message: "Izaberite stavku, izvor i ispravnu količinu." });
+      }
+      return await moveArticle(req, res, req.body.articleId, source, patientId, moveAmount);
+    }
     if (!medicineId || moveAmount === null || !["home", "family"].includes(source)) {
       return res.status(400).json({ success: false, message: "Izaberite lek, izvor i ispravnu količinu." });
     }
@@ -115,8 +160,9 @@ export const returnFromReserve = async (req: Request, res: Response) => {
     if (destination === "family" && !reserveItem.patient) {
       return res.status(400).json({ success: false, message: "Ovaj lek je u rezervu stigao sa stanja doma — može se vratiti samo u dom." });
     }
-    if (destination === "home" && !(await Medicine.exists({ _id: reserveItem.medicine }))) {
-      return res.status(404).json({ success: false, message: "Lek ne postoji u domu." });
+    const isArticle = reserveItem.kind === "article";
+    if (destination === "home" && !(isArticle ? await Article.exists({ _id: reserveItem.article }) : await Medicine.exists({ _id: reserveItem.medicine }))) {
+      return res.status(404).json({ success: false, message: isArticle ? "Potrošni materijal ne postoji u domu." : "Lek ne postoji u domu." });
     }
 
     // Rezerva se umanjuje atomično, samo ako ima dovoljno (dva klika ne vraćaju dvaput)
@@ -124,12 +170,16 @@ export const returnFromReserve = async (req: Request, res: Response) => {
     if (taken.modifiedCount === 0) return res.status(400).json({ success: false, message: "Nema dovoljno u rezervi." });
 
     if (destination === "family") {
-      await PatientMedicine.findOneAndUpdate(
-        { patient: reserveItem.patient, medicine: reserveItem.medicine },
-        { $inc: { quantity: moveAmount } },
-        { upsert: true }
-      );
-    } else if (!(await addHomeStock(reserveItem.medicine, moveAmount))) {
+      if (isArticle) {
+        await PatientArticle.findOneAndUpdate({ patient: reserveItem.patient, article: reserveItem.article }, { $inc: { quantity: moveAmount } }, { upsert: true });
+      } else {
+        await PatientMedicine.findOneAndUpdate(
+          { patient: reserveItem.patient, medicine: reserveItem.medicine },
+          { $inc: { quantity: moveAmount } },
+          { upsert: true }
+        );
+      }
+    } else if (!(isArticle ? await addHomeArticle(reserveItem.article, moveAmount) : await addHomeStock(reserveItem.medicine, moveAmount))) {
       // Lek je obrisan u međuvremenu: količina se vraća u rezervu
       await MedicineReserve.updateOne({ _id: reserveItem._id }, { $inc: { amount: moveAmount } });
       return res.status(404).json({ success: false, message: "Lek ne postoji u domu." });

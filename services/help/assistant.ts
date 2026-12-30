@@ -83,7 +83,7 @@ const safePath = (p: unknown) =>
 const clean = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
 /** Kartica profila iz adrese (?tab=care) — samo poznate vrednosti */
-const TAB_LABEL: Record<string, string> = { overview: "Pregled", care: "Nega", medical: "Lekarski izveštaj", social: "Socijalno", physio: "Fizikalna terapija", reports: "Izveštaji" };
+const TAB_LABEL: Record<string, string> = { overview: "Pregled", care: "Nega", stock: "Porodične zalihe", medical: "Lekarski izveštaj", social: "Socijalno", physio: "Fizikalna terapija", reports: "Izveštaji" };
 
 // Primeri dobrih odgovora (few-shot): oblik, dužina, iskrenost kad nešto ne postoji, bez medicinskih saveta
 const EXAMPLES = `

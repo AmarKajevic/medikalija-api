@@ -4,7 +4,8 @@ import Medicine from "../models/Medicine.js";
 import { listOccurrences } from "../services/calendarEvents.js";
 import Notification from "../models/Notification.js";
 import { isManagerRole } from "../middleware/requireRole.js";
-import { loadActivity } from "../services/activityFeed.js";
+import { loadStaffActivity } from "../services/staffActivity.js";
+import { EXPIRY_WARNING_DAYS, listExpiringSpecifications, notifyExpiringSpecifications } from "../services/specExpiry.js";
 import type { Request, Response } from "express";
 
 const LOW_STOCK_THRESHOLD = 10;
@@ -18,12 +19,14 @@ export const getStats = async (req: Request, res: Response) => {
     const [activePatients, upcomingEvents, unreadNotifications] = await Promise.all([
       Patient.countDocuments({ dischargeDate: null }),
       // Uključuje i događaje koji su već počeli a još traju, i termine iz ponavljanja
-      listOccurrences({ from: now, to: in7Days }).then((list) => list.slice(0, 5)),
+      // Do 50 termina: broj na početnoj je tačan, a lista prikazuje prvih nekoliko
+      listOccurrences({ from: now, to: in7Days }).then((list) => list.slice(0, 50)),
       Notification.countDocuments({ userId: req.user._id, isRead: false }),
     ]);
 
     if (!isManager) {
-      const recentActivity = await loadActivity({ createdBy: req.user._id, limit: 10 });
+      // Moji unosi: isti izvor kao "Aktivnosti osoblja" (nega, lekovi, materijal, fizikalna, dijagnoze...)
+      const recentActivity = await loadStaffActivity({ userId: String(req.user._id), from: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000), to: now, limit: 10 }).then((list) => list.slice(0, 10));
 
       return res.status(200).json({
         success: true,
@@ -44,7 +47,8 @@ export const getStats = async (req: Request, res: Response) => {
       admittedLast30Days,
       staffByRole,
       lowStockMedicines,
-      recentActivity,
+      staffActivity,
+      expiringSpecifications,
     ] = await Promise.all([
       Patient.countDocuments({ dischargeDate: { $ne: null } }),
       Patient.countDocuments({ admissionDate: { $gte: in30Days } }),
@@ -57,7 +61,11 @@ export const getStats = async (req: Request, res: Response) => {
         .sort({ quantity: 1 })
         .select("name quantity unitsPerPackage")
         .limit(10),
-      loadActivity({ limit: 10 }),
+      // Isti podaci kao stranica "Aktivnosti osoblja" (poslednjih 7 dana, najnovije prve)
+      loadStaffActivity({ from: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000), to: now, limit: 12 }).then((list) => list.slice(0, 12)),
+      listExpiringSpecifications(),
+      // Obaveštenja upravi o specifikacijama koje ističu (jednom po periodu)
+      notifyExpiringSpecifications(),
     ]);
 
     return res.status(200).json({
@@ -73,7 +81,9 @@ export const getStats = async (req: Request, res: Response) => {
         lowStockMedicines,
         upcomingEvents,
         unreadNotifications,
-        recentActivity,
+        staffActivity,
+        expiringSpecifications,
+        expiryWarningDays: EXPIRY_WARNING_DAYS,
       },
     });
   } catch (err) {

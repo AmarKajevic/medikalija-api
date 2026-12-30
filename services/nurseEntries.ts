@@ -117,7 +117,8 @@ export async function createEntries(patientId: unknown, inputs: EntryInput[], us
   if (!isManagerRole(user.role)) return { entries: created, applied: [] as AcceptResult[] };
 
   const applied: AcceptResult[] = [];
-  for (const entry of created.filter((e) => e.status === "pending" && e.type !== "physio")) {
+  // Uprava: i vanredna fizikalna odmah ide u specifikaciju (cena iz cenovnika); bez cene ostaje na odobrenju
+  for (const entry of created.filter((e) => e.status === "pending")) {
     applied.push(await acceptEntry(entry._id, user, undefined, specificationId).catch((err: Error) => ({ id: String(entry._id), ok: false as const, message: err.message })));
   }
   return { entries: await NurseEntry.find({ _id: { $in: created.map((e) => e._id) } }), applied };

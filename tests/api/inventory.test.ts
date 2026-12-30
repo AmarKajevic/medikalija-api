@@ -7,6 +7,7 @@ import Article from "../../models/Articles.js";
 import Analysis from "../../models/Analysis.js";
 import PatientMedicine from "../../models/PatientMedicine.js";
 import MedicineReserve from "../../models/medicineReserve.js";
+import PatientArticle from "../../models/PatientArticle.js";
 import { authHeader, createPatient, createUser, must, useTestDatabase, type UserDoc } from "../helpers/setup.js";
 
 useTestDatabase();
@@ -154,5 +155,54 @@ describe("rezerva lekova", () => {
     const item = await MedicineReserve.create({ medicine: med._id, name: "Andol", amount: 10, source: "home" });
     assert.equal((await request(app).post("/api/medicine-reserve/return").set(authHeader(nurse)).send({ reserveId: String(item._id), amount: 1, destination: "home" })).status, 403);
     assert.equal((await request(app).delete(`/api/medicine-reserve/${item._id}`).set(authHeader(nurse))).status, 403);
+  });
+});
+
+describe("porodični potrošni materijal: izmena, brisanje i rezerva", () => {
+  test("uprava ispravlja i uklanja porodičnu količinu; sestra ne može", async () => {
+    const patient = await createPatient();
+    const art = await Article.create({ name: "Pelene", price: 50, quantity: 0 });
+    await PatientArticle.create({ patient: patient._id, article: art._id, quantity: 10 });
+    const url = `/api/articles/patient/${patient._id}/stock/${art._id}`;
+    assert.equal((await request(app).put(url).set(authHeader(nurse)).send({ quantity: 3 })).status, 403);
+    assert.equal((await request(app).put(url).set(authHeader(admin)).send({ quantity: "abc" })).status, 400);
+    assert.equal((await request(app).put(url).set(authHeader(admin)).send({ quantity: "7,5" })).status, 200);
+    assert.equal(must(await PatientArticle.findOne({ patient: patient._id })).quantity, 7.5);
+    assert.equal((await request(app).delete(url).set(authHeader(nurse))).status, 403);
+    assert.equal((await request(app).delete(url).set(authHeader(admin))).status, 200);
+    assert.equal(await PatientArticle.countDocuments({ patient: patient._id }), 0);
+    assert.equal((await request(app).delete(url).set(authHeader(admin))).status, 404);
+  });
+
+  test("porodični potrošni materijal u rezervu i nazad (korisniku ili domu); lekovi i materijal se ne mešaju", async () => {
+    const patient = await createPatient();
+    const art = await Article.create({ name: "Pelene", price: 50, quantity: 2, unitsPerPackage: 10 });
+    await PatientArticle.create({ patient: patient._id, article: art._id, quantity: 10 });
+    const move = (amount: number) =>
+      request(app).post("/api/medicine-reserve/move").set(authHeader(admin)).send({ kind: "article", articleId: String(art._id), amount, source: "family", patientId: String(patient._id) });
+    assert.equal((await move(20)).status, 400, "više nego što ima");
+    assert.equal((await move(6)).status, 200);
+    assert.equal((await move(2)).status, 200);
+    const items = await MedicineReserve.find({ kind: "article" });
+    assert.equal(items.length, 1, "sabira se u istu stavku");
+    assert.equal(items[0]!.amount, 8);
+    assert.equal(items[0]!.name, "Pelene");
+    assert.equal(must(await PatientArticle.findOne({ patient: patient._id })).quantity, 2);
+
+    let res = await request(app).post("/api/medicine-reserve/return").set(authHeader(admin)).send({ reserveId: String(items[0]!._id), amount: 3, destination: "family" });
+    assert.equal(res.status, 200);
+    assert.equal(must(await PatientArticle.findOne({ patient: patient._id })).quantity, 5);
+    res = await request(app).post("/api/medicine-reserve/return").set(authHeader(admin)).send({ reserveId: String(items[0]!._id), amount: 5, destination: "home" });
+    assert.equal(res.status, 200);
+    const home = must(await Article.findById(art._id));
+    assert.equal(home.quantity, 7);
+    assert.equal(must(await MedicineReserve.findById(items[0]!._id)).amount, 0);
+
+    // Lek u rezervi ostaje odvojen
+    const med = await Medicine.create({ name: "Andol", quantity: 5 });
+    assert.equal((await request(app).post("/api/medicine-reserve/move").set(authHeader(admin)).send({ medicineId: String(med._id), amount: 2, source: "home" })).status, 200);
+    const medItem = must(await MedicineReserve.findOne({ medicine: med._id }));
+    assert.equal(medItem.kind, "medicine");
+    assert.equal(medItem.amount, 2);
   });
 });
